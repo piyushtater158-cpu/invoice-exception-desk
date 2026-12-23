@@ -1,0 +1,345 @@
+"""FastAPI review page. Seeds storage from golden_cases.json on startup by
+running the real pipeline (extraction -> match -> explainer), then serves the
+Exception Queue, invoice detail (with Approve/Reject/Comment), Stakeholder
+Scorecard, and Runbook screens.
+
+Unlisted-URL-only, no auth (decided: D3, /plan-eng-review). Real server-side
+navigation (plain <a> links between /queue and /invoice/{id}) rather than the
+wireframe's JS row-swapping — this is simpler and more accessible by
+construction (a real link needs no tabindex/role shim to be keyboard-operable).
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from docling_adapter import DocumentConversionError, convert_document_to_text
+from document_types import DOCUMENT_TYPES, ingest_and_merge
+from env_loader import load_project_env
+from golden_set import load_golden_cases, load_purchase_orders, load_goods_receipts, load_seed_audit_log
+from ingestion_demo import build_demo_fixture_responses, run_demo_ingestion
+from llm_client import OpenRouterClient, FixtureLLMClient, OllamaClient, OpenVINOClient, OLLAMA_BASE_URL
+from match import PRICE_TOLERANCE_PCT, TAX_TOLERANCE_PP
+from pipeline import seed_all, build_fixture_responses
+from storage import Storage
+
+ROOT = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=str(ROOT / "templates"))
+load_project_env(ROOT)
+
+ALLOWED_ACTIONS = {
+    "flagged": {"approve", "reject", "comment"},
+    "manual_entry": {"reject", "comment"},
+    "pending_clarification": {"approve", "reject"},
+}
+
+EVAL_MODEL_DEFAULT = "openai/gpt-4o-mini"
+# Smallest Ollama model that passed the golden-set bars. The overall smallest
+# passer is the OpenVINO NPU model in OPENVINO_MODEL_DEFAULT.
+LOCAL_MODEL_DEFAULT = "qwen2.5:1.5b"
+OPENVINO_MODEL_DEFAULT = "models/openvino/Qwen2.5-Coder-1.5B-Instruct-int4-cw-ov"
+OPENVINO_DEVICE_DEFAULT = "NPU"
+
+
+def _build_fixture_llm() -> FixtureLLMClient:
+    """One FixtureLLMClient shared by invoice seeding and the /documents demo
+    ingestion -- its responses dict merges both, since the real app only
+    builds one LLM client per run."""
+    responses = build_fixture_responses(load_golden_cases())
+    responses.update(build_demo_fixture_responses())
+    return FixtureLLMClient(responses=responses)
+
+
+def _build_llm_and_mode():
+    """Decide which LLM client to run with. LLM_PROVIDER is explicit when set.
+    DEMO_FIXTURE_MODE remains an explicit opt-in. A missing provider never
+    silently falls back to fixtures."""
+    provider = (os.environ.get("LLM_PROVIDER") or "").strip().lower()
+
+    if provider == "ollama":
+        model = os.environ.get("LOCAL_MODEL") or os.environ.get("EVAL_MODEL") or LOCAL_MODEL_DEFAULT
+        base_url = os.environ.get("OLLAMA_BASE_URL", OLLAMA_BASE_URL)
+        return OllamaClient(model=model, base_url=base_url), "local", model
+
+    if provider == "openvino":
+        model = os.environ.get("LOCAL_MODEL") or OPENVINO_MODEL_DEFAULT
+        model_path = Path(model)
+        if not model_path.is_absolute():
+            model_path = ROOT / model_path
+        device = os.environ.get("LOCAL_DEVICE") or OPENVINO_DEVICE_DEFAULT
+        return OpenVINOClient(model=str(model_path), device=device), "local", f"{model_path.name} on {device}"
+
+    if provider == "openrouter":
+        if not os.environ.get("OPENROUTER_API_KEY"):
+            raise RuntimeError(
+                "LLM_PROVIDER=openrouter requires OPENROUTER_API_KEY. "
+                "Set the key, or choose LLM_PROVIDER=ollama / LLM_PROVIDER=openvino / LLM_PROVIDER=fixture."
+            )
+        model = os.environ.get("EVAL_MODEL", EVAL_MODEL_DEFAULT)
+        return OpenRouterClient(model=model), "live", model
+
+    if provider == "fixture" or (
+        os.environ.get("DEMO_FIXTURE_MODE") == "1" and provider in ("", "fixture")
+    ):
+        return _build_fixture_llm(), "fixture", None
+
+    if provider:
+        raise RuntimeError(
+            f"Unknown LLM_PROVIDER={provider!r}. Use ollama, openvino, openrouter, or fixture."
+        )
+
+    if os.environ.get("OPENROUTER_API_KEY"):
+        model = os.environ.get("EVAL_MODEL", EVAL_MODEL_DEFAULT)
+        return OpenRouterClient(model=model), "live", model
+    if os.environ.get("DEMO_FIXTURE_MODE") == "1":
+        return _build_fixture_llm(), "fixture", None
+    raise RuntimeError(
+        "Neither LLM_PROVIDER, OPENROUTER_API_KEY, nor DEMO_FIXTURE_MODE is set. "
+        "Set LLM_PROVIDER=ollama or LLM_PROVIDER=openvino to run a local model, OPENROUTER_API_KEY for OpenRouter, "
+        "or DEMO_FIXTURE_MODE=1 / LLM_PROVIDER=fixture to run offline against golden-set "
+        "ground truth (clearly labeled, never a silent fallback)."
+    )
+
+
+def _build_app() -> FastAPI:
+    fastapi_app = FastAPI(title="Invoice Exception Desk")
+    fastapi_app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
+
+    llm, mode, model_name = _build_llm_and_mode()
+
+    data_dir = ROOT / ".data"
+    data_dir.mkdir(exist_ok=True)
+    storage = Storage(invoices_path=data_dir / "invoices.json", audit_log_path=data_dir / "audit_log.json")
+    seed_log = [e.model_dump() for e in load_seed_audit_log()]
+    storage.seed(invoices=[], audit_log=seed_log)
+
+    pos = {po.po_number: po for po in load_purchase_orders()}
+    grns = {grn.po_number: grn for grn in load_goods_receipts()}
+    seed_all(load_golden_cases(), llm=llm, pos=pos, grns=grns, storage=storage)
+
+    fastapi_app.state.storage = storage
+    fastapi_app.state.mode = mode
+    fastapi_app.state.model_name = model_name
+    fastapi_app.state.pos = pos
+    fastapi_app.state.grns = grns
+    fastapi_app.state.llm = llm
+    fastapi_app.state.ingestion_demo = run_demo_ingestion(llm)
+    return fastapi_app
+
+
+def _build_comparison(invoice: dict, pos: dict, grns: dict) -> dict:
+    """Looks up the PO/GRN an invoice's extracted po_reference points to, so the
+    detail page can show a real three-way comparison (invoice vs PO vs goods
+    receipt) for every invoice, not just flagged ones — a reviewer can't verify
+    a 'clean' result just by being told it's clean. Per-field mismatch flags
+    reuse match.py's own tolerance constants (never a re-derived duplicate —
+    D2) so the comparison table's red highlighting always agrees with the
+    match result that actually ran."""
+    fields = invoice.get("fields")
+    if not fields:
+        return {"fields_missing": True, "po": None, "grn": None, "po_missing": False, "grn_missing": False}
+
+    po_reference = fields.get("po_reference")
+    po = pos.get(po_reference)
+    grn = grns.get(po_reference) if po is not None else None
+
+    price_mismatch = qty_mismatch = tax_mismatch = False
+    if po is not None:
+        price_mismatch = abs(fields["unit_price"] - po.unit_price) / po.unit_price > PRICE_TOLERANCE_PCT
+        tax_mismatch = abs(fields["tax_rate"] - po.tax_rate) > TAX_TOLERANCE_PP
+        received = grn.quantity_received if grn is not None else 0
+        qty_mismatch = fields["quantity"] != received
+
+    return {
+        "fields_missing": False,
+        "po_reference": po_reference,
+        "po": po,
+        "grn": grn,
+        "po_missing": po is None,
+        "grn_missing": po is not None and grn is None,
+        "price_mismatch": price_mismatch,
+        "qty_mismatch": qty_mismatch,
+        "tax_mismatch": tax_mismatch,
+    }
+
+
+app = _build_app()
+
+
+@app.get("/")
+def root():
+    return RedirectResponse(url="/queue")
+
+
+@app.get("/queue", response_class=HTMLResponse)
+def queue(request: Request):
+    invoices = app.state.storage.list_invoices()
+    return templates.TemplateResponse(
+        request,
+        "queue.html",
+        {"invoices": invoices, "mode": app.state.mode, "model_name": app.state.model_name},
+    )
+
+
+@app.get("/invoice/{invoice_id}", response_class=HTMLResponse)
+def invoice_detail(request: Request, invoice_id: str):
+    invoice = app.state.storage.get_invoice(invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="No such invoice")
+    allowed = ALLOWED_ACTIONS.get(invoice["status"], set())
+    comparison = _build_comparison(invoice, app.state.pos, app.state.grns)
+    return templates.TemplateResponse(
+        request,
+        "detail.html",
+        {
+            "invoice": invoice,
+            "allowed_actions": allowed,
+            "comparison": comparison,
+            "mode": app.state.mode,
+            "model_name": app.state.model_name,
+        },
+    )
+
+
+def _apply_action(invoice_id: str, action: str, new_status: str, comment_text: str | None = None) -> RedirectResponse:
+    storage: Storage = app.state.storage
+    invoice = storage.get_invoice(invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="No such invoice")
+    allowed = ALLOWED_ACTIONS.get(invoice["status"], set())
+    if action not in allowed:
+        raise HTTPException(status_code=409, detail=f"Cannot {action} an invoice with status {invoice['status']!r}")
+
+    changes = {"status": new_status}
+    if comment_text is not None:
+        changes["comment"] = comment_text
+    storage.update_invoice(invoice_id, changes)
+    return RedirectResponse(url=f"/invoice/{invoice_id}", status_code=303)
+
+
+@app.post("/invoice/{invoice_id}/approve")
+def approve_invoice(invoice_id: str):
+    return _apply_action(invoice_id, "approve", "approved")
+
+
+@app.post("/invoice/{invoice_id}/reject")
+def reject_invoice(invoice_id: str):
+    return _apply_action(invoice_id, "reject", "rejected")
+
+
+@app.post("/invoice/{invoice_id}/comment")
+def comment_invoice(invoice_id: str, text: str = Form(...)):
+    return _apply_action(invoice_id, "comment", "pending_clarification", comment_text=text)
+
+
+@app.get("/scorecard", response_class=HTMLResponse)
+def scorecard(request: Request):
+    invoices = app.state.storage.list_invoices()
+    total = len(invoices)
+    clean = sum(1 for i in invoices if i["status"] in ("clean", "approved"))
+    straight_through_rate = round(100 * clean / total) if total else 0
+
+    extraction_accuracy = None
+    if app.state.mode in ("live", "local"):
+        from eval_prompts import score_extraction_accuracy
+
+        cases = {c.id: c for c in load_golden_cases()}
+        scores = []
+        for inv in invoices:
+            case = cases.get(inv["id"])
+            if case is not None and inv.get("fields"):
+                scores.append(score_extraction_accuracy(inv["fields"], case.expected.model_dump()).overall_score)
+        if scores:
+            extraction_accuracy = round(100 * sum(scores) / len(scores))
+
+    # Real per-invoice scores pipeline.py's judge step already computed (only
+    # for non-fixture runs — fixture mode never populates this field, so this
+    # naturally stays None there without any extra mode check here).
+    quality_scores = [inv["explanation_quality_score"] for inv in invoices if inv.get("explanation_quality_score") is not None]
+    explanation_quality = round(100 * sum(quality_scores) / len(quality_scores)) if quality_scores else None
+
+    return templates.TemplateResponse(
+        request,
+        "scorecard.html",
+        {
+            "straight_through_rate": straight_through_rate,
+            "extraction_accuracy": extraction_accuracy,
+            "explanation_quality": explanation_quality,
+            "mode": app.state.mode,
+            "model_name": app.state.model_name,
+        },
+    )
+
+
+@app.get("/runbook", response_class=HTMLResponse)
+def runbook(request: Request):
+    return templates.TemplateResponse(
+        request, "runbook.html", {"mode": app.state.mode, "model_name": app.state.model_name}
+    )
+
+
+@app.get("/documents", response_class=HTMLResponse)
+def documents(request: Request):
+    return templates.TemplateResponse(
+        request,
+        "documents.html",
+        {
+            "records": app.state.ingestion_demo,
+            "mode": app.state.mode,
+            "model_name": app.state.model_name,
+            "doc_types": list(DOCUMENT_TYPES.keys()),
+        },
+    )
+
+
+@app.post("/documents/submit", response_class=HTMLResponse)
+async def submit_document(request: Request, doc_type: str = Form(...), file: UploadFile = File(...)):
+    if doc_type not in DOCUMENT_TYPES:
+        raise HTTPException(status_code=400, detail=f"Unknown document type: {doc_type!r}")
+
+    suffix = Path(file.filename or "upload").suffix or ".bin"
+    tmp_path = None
+    submit_error = None
+    submit_result = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            tmp.write(await file.read())
+            tmp_path = tmp.name
+
+        try:
+            raw_text = convert_document_to_text(tmp_path)
+        except DocumentConversionError as e:
+            submit_error = f"Could not read {file.filename!r}: {e}"
+        else:
+            # Heuristic confidence (not Docling's real per-field OCR score --
+            # see README Known Gaps): a rough proxy on how much readable text
+            # Docling actually recovered from the file.
+            confidence_value = 0.9 if len(raw_text.strip()) > 20 else 0.3
+            required = DOCUMENT_TYPES[doc_type].required_fields
+            confidence = {f: confidence_value for f in required}
+            submit_result = ingest_and_merge(
+                doc_type, raw_text, llm=app.state.llm, confidence=confidence, app_state=app.state
+            )
+            submit_result["submitted_filename"] = file.filename
+    finally:
+        if tmp_path:
+            Path(tmp_path).unlink(missing_ok=True)
+
+    return templates.TemplateResponse(
+        request,
+        "documents.html",
+        {
+            "records": app.state.ingestion_demo,
+            "mode": app.state.mode,
+            "model_name": app.state.model_name,
+            "doc_types": list(DOCUMENT_TYPES.keys()),
+            "submit_error": submit_error,
+            "submit_result": submit_result,
+        },
+    )

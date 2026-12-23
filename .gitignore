@@ -1,0 +1,21 @@
+# Secrets — never commit the API key
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+
+# Runtime-seeded app state (regenerated on every startup from golden_cases.json)
+.data/
+
+# Local tooling state, not part of the app
+.gstack/
+.claude/
+
+# Generated local-model eval reports
+eval_results/
+
+# Downloaded OpenVINO IR weights and NPU compile cache
+models/

@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Stakeholder Scorecard &mdash; Invoice Exception Desk{% endblock %}
+{% block content %}
+<div class="screen">
+  <h2>Stakeholder Scorecard</h2>
+  <p class="hint">Straight-through rate: share of invoices in this run that auto-passed without needing a human decision.</p>
+
+  <!-- Shared dial defs. Chrome read comes from stacked concentric strokes: a
+       banded light/dark/light metal gradient, a transparent specular sheen on
+       top, a dark outer seam, and a bright inner lip — a single gradient alone
+       cannot read as metal. -->
+  <svg width="0" height="0" style="position:absolute;" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="chromeBand" x1="16%" y1="0%" x2="84%" y2="100%">
+        <stop offset="0%"   stop-color="#ffffff"/>
+        <stop offset="16%"  stop-color="#eef2f8"/>
+        <stop offset="36%"  stop-color="#b6c2d3"/>
+        <stop offset="52%"  stop-color="#dde4ee"/>
+        <stop offset="68%"  stop-color="#9caabd"/>
+        <stop offset="86%"  stop-color="#e8edf4"/>
+        <stop offset="100%" stop-color="#a8b4c6"/>
+      </linearGradient>
+      <linearGradient id="chromeSheen" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%"   stop-color="#ffffff" stop-opacity=".85"/>
+        <stop offset="20%"  stop-color="#ffffff" stop-opacity="0"/>
+        <stop offset="56%"  stop-color="#ffffff" stop-opacity="0"/>
+        <stop offset="72%"  stop-color="#ffffff" stop-opacity=".45"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+      </linearGradient>
+      <radialGradient id="dialFace" cx="34%" cy="28%" r="82%">
+        <stop offset="0%"   stop-color="#ffffff"/>
+        <stop offset="60%"  stop-color="#f7f9fc"/>
+        <stop offset="100%" stop-color="#e9eef6"/>
+      </radialGradient>
+    </defs>
+  </svg>
+
+  <div class="score-grid" style="grid-template-columns:1.6fr 1fr 1fr;">
+    <div class="score-card primary">
+      <svg class="gauge" viewBox="0 0 100 100" role="img"
+           aria-label="Straight-through rate {{ straight_through_rate }} percent">
+        <circle cx="50" cy="50" r="48.2" fill="none" stroke="rgba(116,130,152,.55)" stroke-width="1"/>
+        <circle cx="50" cy="50" r="44"   fill="none" stroke="url(#chromeBand)"  stroke-width="9"/>
+        <circle cx="50" cy="50" r="44"   fill="none" stroke="url(#chromeSheen)" stroke-width="9"/>
+        <circle cx="50" cy="50" r="39.8" fill="none" stroke="rgba(255,255,255,.95)" stroke-width="1.2"/>
+        <circle cx="50" cy="50" r="39.4" fill="url(#dialFace)"/>
+        <circle cx="50" cy="50" r="34"   fill="none" stroke="#e4e9f0" stroke-width="9"/>
+        <circle cx="50" cy="50" r="34"   fill="none" stroke="#00338d" stroke-width="9"
+          stroke-dasharray="214" stroke-dashoffset="{{ (214 * (1 - straight_through_rate / 100)) | round | int }}"
+          stroke-linecap="round" transform="rotate(-90 50 50)"/>
+      </svg>
+      <div class="figure mono">{{ straight_through_rate }}%</div>
+      <div class="label">Straight-through rate</div>
+    </div>
+
+    <div class="score-card">
+      {% if extraction_accuracy is not none %}
+      <svg class="gauge" viewBox="0 0 100 100" role="img"
+           aria-label="Extraction accuracy {{ extraction_accuracy }} percent">
+        <circle cx="50" cy="50" r="48.2" fill="none" stroke="rgba(116,130,152,.55)" stroke-width="1"/>
+        <circle cx="50" cy="50" r="44"   fill="none" stroke="url(#chromeBand)"  stroke-width="9"/>
+        <circle cx="50" cy="50" r="44"   fill="none" stroke="url(#chromeSheen)" stroke-width="9"/>
+        <circle cx="50" cy="50" r="39.8" fill="none" stroke="rgba(255,255,255,.95)" stroke-width="1.2"/>
+        <circle cx="50" cy="50" r="39.4" fill="url(#dialFace)"/>
+        <circle cx="50" cy="50" r="34"   fill="none" stroke="#e4e9f0" stroke-width="9"/>
+        <circle cx="50" cy="50" r="34"   fill="none" stroke="#0062cc" stroke-width="9"
+          stroke-dasharray="214" stroke-dashoffset="{{ (214 * (1 - extraction_accuracy / 100)) | round | int }}"
+          stroke-linecap="round" transform="rotate(-90 50 50)"/>
+      </svg>
+      <div class="figure mono">{{ extraction_accuracy }}%</div>
+      <div class="label">Extraction accuracy</div>
+      {% else %}
+      <div class="figure mono">&mdash;</div>
+      <div class="label">Extraction accuracy</div>
+      <p class="hint" style="margin-top:8px;">Not computed in fixture mode &mdash; needs a live LLM run against the golden set, never faked.</p>
+      {% endif %}
+    </div>
+
+    <div class="score-card">
+      {% if explanation_quality is not none %}
+      <svg class="gauge" viewBox="0 0 100 100" role="img"
+           aria-label="Explanation quality {{ explanation_quality }} percent">
+        <circle cx="50" cy="50" r="48.2" fill="none" stroke="rgba(116,130,152,.55)" stroke-width="1"/>
+        <circle cx="50" cy="50" r="44"   fill="none" stroke="url(#chromeBand)"  stroke-width="9"/>
+        <circle cx="50" cy="50" r="44"   fill="none" stroke="url(#chromeSheen)" stroke-width="9"/>
+        <circle cx="50" cy="50" r="39.8" fill="none" stroke="rgba(255,255,255,.95)" stroke-width="1.2"/>
+        <circle cx="50" cy="50" r="39.4" fill="url(#dialFace)"/>
+        <circle cx="50" cy="50" r="34"   fill="none" stroke="#e4e9f0" stroke-width="9"/>
+        <circle cx="50" cy="50" r="34"   fill="none" stroke="#1c7a4b" stroke-width="9"
+          stroke-dasharray="214" stroke-dashoffset="{{ (214 * (1 - explanation_quality / 100)) | round | int }}"
+          stroke-linecap="round" transform="rotate(-90 50 50)"/>
+      </svg>
+      <div class="figure mono">{{ explanation_quality }}%</div>
+      <div class="label">Explanation quality</div>
+      {% else %}
+      <div class="figure mono">&mdash;</div>
+      <div class="label">Explanation quality</div>
+      <p class="hint" style="margin-top:8px;">Not yet computed &mdash; needs a human or LLM-judge rubric pass (eval_prompts.score_explanation_quality), not yet wired up.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

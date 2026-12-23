@@ -1,0 +1,73 @@
+{
+  "_comment": "Sample documents for the /documents page -- demonstrates document_ingestion.py's shared pipeline (Approach C2 in the design doc) running live against a purchase order and a goods receipt, one clean (high confidence, routes 'ready') and one garbled (low confidence, routes 'unverified') per document type. Deliberately separate from the 15-invoice golden set/queue -- see README Known Gaps for why these aren't mixed into the live invoice seed.",
+  "cases": [
+    {
+      "id": "demo-po-clean",
+      "doc_type": "po",
+      "raw_text": "PURCHASE ORDER\nPO Number: PO-9900\nVendor: Bluewave Components\nQuantity: 40 units\nUnit Price: INR 212.50\nTax Rate: 12.0%",
+      "expected": {
+        "po_number": "PO-9900",
+        "vendor": "Bluewave Components",
+        "quantity": 40,
+        "unit_price": 212.5,
+        "tax_rate": 12.0
+      },
+      "simulated_confidence": {
+        "po_number": 0.95,
+        "vendor": 0.95,
+        "quantity": 0.95,
+        "unit_price": 0.95,
+        "tax_rate": 0.95
+      }
+    },
+    {
+      "id": "demo-po-garbled",
+      "doc_type": "po",
+      "raw_text": "P?rch?se Ord?r\nP0 N?: __-9900\nV?nd?r: Bl?ew?ve C?mp?n?nts\nQ?y: ?? ?nits\n?nit Pr?ce: ???.??\nT?x: ??%",
+      "expected": {
+        "po_number": "PO-9900",
+        "vendor": "Bluewave Components",
+        "quantity": 40,
+        "unit_price": 212.5,
+        "tax_rate": 12.0
+      },
+      "simulated_confidence": {
+        "po_number": 0.3,
+        "vendor": 0.25,
+        "quantity": 0.35,
+        "unit_price": 0.2,
+        "tax_rate": 0.3
+      }
+    },
+    {
+      "id": "demo-grn-clean",
+      "doc_type": "grn",
+      "raw_text": "GOODS RECEIPT NOTE\nGRN Number: GRN-9900\nPO Reference: PO-9900\nQuantity Received: 40 units",
+      "expected": {
+        "grn_number": "GRN-9900",
+        "po_number": "PO-9900",
+        "quantity_received": 40
+      },
+      "simulated_confidence": {
+        "grn_number": 0.95,
+        "po_number": 0.95,
+        "quantity_received": 0.95
+      }
+    },
+    {
+      "id": "demo-grn-garbled",
+      "doc_type": "grn",
+      "raw_text": "G??ds Rec??pt\nGRN #: __-9900\nP0 Ref: __-9900\nQ?y Rec?: ?? ?nits",
+      "expected": {
+        "grn_number": "GRN-9900",
+        "po_number": "PO-9900",
+        "quantity_received": 40
+      },
+      "simulated_confidence": {
+        "grn_number": 0.3,
+        "po_number": 0.25,
+        "quantity_received": 0.2
+      }
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>{% block title %}Invoice Exception Desk{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <!-- Decorative geometric mark: faceted gem, --ford-blue/--accent palette.
+         Generic shape only — no trademarked logo referenced or implied. -->
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="markLit" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#f2f7ff"/>
+          <stop offset="100%" stop-color="#9cc0f5"/>
+        </linearGradient>
+        <linearGradient id="markMid" x1="0%" y1="0%" x2="90%" y2="100%">
+          <stop offset="0%" stop-color="#3d85e8"/>
+          <stop offset="100%" stop-color="#0062cc"/>
+        </linearGradient>
+        <linearGradient id="markDeep" x1="0%" y1="100%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#001a4a"/>
+          <stop offset="100%" stop-color="#00338d"/>
+        </linearGradient>
+      </defs>
+      <path d="M16 2.6 L29.4 16 L16 29.4 L2.6 16 Z" fill="url(#markDeep)"/>
+      <path d="M16 2.6 L29.4 16 L16 16.4 Z" fill="url(#markMid)"/>
+      <path d="M16 2.6 L2.6 16 L16 16.4 Z" fill="url(#markLit)"/>
+      <path d="M16 2.6 L29.4 16 L16 29.4 L2.6 16 Z" fill="none"
+            stroke="rgba(255,255,255,.5)" stroke-width="1" stroke-linejoin="round"/>
+      <path d="M16 8.6 L23.4 16 L16 23.4 L8.6 16 Z" fill="none"
+            stroke="rgba(255,255,255,.3)" stroke-width=".8" stroke-linejoin="round"/>
+    </svg>
+    <span class="brand-text">Invoice Exception Desk<small>Accounts Payable Automation &middot; Portfolio Build</small></span>
+  </div>
+  <nav>
+    <a href="/queue" {% if request.url.path.startswith('/queue') or request.url.path.startswith('/invoice') %}class="active"{% endif %}>Exception Queue</a>
+    <a href="/scorecard" {% if request.url.path.startswith('/scorecard') %}class="active"{% endif %}>Stakeholder Scorecard</a>
+    <a href="/documents" {% if request.url.path.startswith('/documents') %}class="active"{% endif %}>Document Ingestion</a>
+    <a href="/runbook" {% if request.url.path.startswith('/runbook') %}class="active"{% endif %}>Runbook</a>
+  </nav>
+</header>
+
+<div class="mode-banner">
+  {% if mode == "live" %}
+    <span class="pill live">Live mode &mdash; {{ model_name }}</span>
+  {% elif mode == "local" %}
+    <span class="pill live">Local mode &mdash; {{ model_name }}</span>
+  {% else %}
+    <span class="pill">Fixture mode &mdash; offline demo, running against golden-set ground truth, not a live LLM</span>
+  {% endif %}
+</div>
+
+{% block content %}{% endblock %}
+
+</body>
+</html>

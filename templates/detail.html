@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}{{ invoice.vendor }} &mdash; {{ invoice.invoice_number }}{% endblock %}
+{% block content %}
+<div class="screen">
+  <p class="hint"><a href="/queue">&larr; Back to queue</a></p>
+  <div class="panel detail">
+    <h3>{{ invoice.vendor }} &mdash; {{ invoice.invoice_number }}</h3>
+    <div class="sub">
+      {% if invoice.status == "clean" %}Clean &mdash; auto-passed
+      {% elif invoice.status == "manual_entry" %}Manual entry
+      {% elif invoice.status in ("approved", "rejected", "pending_clarification") %}Resolved &middot; {{ invoice.status.replace('_', ' ') | title }}
+      {% else %}{{ (invoice.exception_type or "flagged").replace('_', ' ') | title }}
+      {% endif %}
+    </div>
+
+    {% if invoice.status == "manual_entry" and invoice.confidence %}
+    <div class="manual-note">This document's extraction confidence is below the review threshold. Every field below is flagged for manual entry rather than a silent low-confidence guess.</div>
+    {% for field, score in invoice.confidence.items() %}
+    <div class="conf-field">
+      <span>{{ field.replace('_', ' ') | title }}</span>
+      <div class="conf-bar"><span style="width:{{ (score * 100) | round | int }}%;background:{{ '#1c7a4b' if score >= 0.5 else '#b02a2a' }}"></span></div>
+    </div>
+    {% endfor %}
+    {% if invoice.source_ref %}
+    <div class="manual-note">Source: {{ invoice.source_ref }}</div>
+    {% endif %}
+    {% endif %}
+
+    {% if comparison.fields_missing %}
+    <div class="manual-note">No fields were extracted for this invoice &mdash; nothing to compare against a purchase order or goods receipt.</div>
+    {% else %}
+    <table style="margin-bottom:6px;">
+      <thead><tr><th>Field</th><th>Invoice</th><th>Purchase Order</th><th>Goods Receipt</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>PO reference</td>
+          <td class="mono">{{ invoice.fields.po_reference }}</td>
+          <td class="mono">{% if comparison.po_missing %}<span style="color:var(--bad);">Not found</span>{% else %}{{ comparison.po.po_number }}{% endif %}</td>
+          <td class="mono">&mdash;</td>
+        </tr>
+        <tr>
+          <td>Vendor</td>
+          <td class="mono">{{ invoice.fields.vendor }}</td>
+          <td class="mono">{% if comparison.po %}{{ comparison.po.vendor }}{% else %}&mdash;{% endif %}</td>
+          <td class="mono">&mdash;</td>
+        </tr>
+        <tr>
+          <td>Quantity</td>
+          <td class="mono{% if comparison.qty_mismatch %} bad-val{% endif %}">{{ invoice.fields.quantity }}</td>
+          <td class="mono">{% if comparison.po %}{{ comparison.po.quantity }}{% else %}&mdash;{% endif %}</td>
+          <td class="mono">{% if comparison.grn_missing %}<span style="color:var(--bad);">Not found</span>{% elif comparison.grn %}{{ comparison.grn.quantity_received }}{% else %}&mdash;{% endif %}</td>
+        </tr>
+        <tr>
+          <td>Unit price</td>
+          <td class="mono{% if comparison.price_mismatch %} bad-val{% endif %}">{{ invoice.fields.unit_price }}</td>
+          <td class="mono">{% if comparison.po %}{{ comparison.po.unit_price }}{% else %}&mdash;{% endif %}</td>
+          <td class="mono">&mdash;</td>
+        </tr>
+        <tr>
+          <td>Tax rate</td>
+          <td class="mono{% if comparison.tax_mismatch %} bad-val{% endif %}">{{ invoice.fields.tax_rate }}%</td>
+          <td class="mono">{% if comparison.po %}{{ comparison.po.tax_rate }}%{% else %}&mdash;{% endif %}</td>
+          <td class="mono">&mdash;</td>
+        </tr>
+      </tbody>
+    </table>
+    {% if comparison.po_missing %}
+    <div class="manual-note">No purchase order found for PO reference "{{ comparison.po_reference }}" in the PO feed &mdash; price, quantity, and tax cannot be checked against it.</div>
+    {% elif comparison.grn_missing %}
+    <div class="manual-note">No goods receipt found for PO "{{ comparison.po_reference }}" &mdash; quantity cannot be confirmed against a receipt.</div>
+    {% endif %}
+    {% endif %}
+
+    <div class="note"><strong>Match result:</strong> {{ invoice.detail }}
+      {% if invoice.explanation %}
+      <span class="src">{{ invoice.explanation }}{% if invoice.source_ref %} (Source: {{ invoice.source_ref }}){% endif %}</span>
+      {% endif %}
+    </div>
+
+    {% if invoice.comment %}
+    <div class="note"><strong>Comment:</strong> {{ invoice.comment }}</div>
+    {% endif %}
+
+    <form class="actions" method="post" action="/invoice/{{ invoice.id }}/approve" style="display:inline;">
+      <button class="btn approve" type="submit" {% if "approve" not in allowed_actions %}disabled{% endif %}>Approve</button>
+    </form>
+    <form class="actions" method="post" action="/invoice/{{ invoice.id }}/reject" style="display:inline;">
+      <button class="btn reject" type="submit" {% if "reject" not in allowed_actions %}disabled{% endif %}>Reject</button>
+    </form>
+    <form class="comment-form" method="post" action="/invoice/{{ invoice.id }}/comment">
+      <input type="text" name="text" placeholder="Leave a comment for the vendor or next reviewer" {% if "comment" not in allowed_actions %}disabled{% endif %}>
+      <button class="btn comment" type="submit" {% if "comment" not in allowed_actions %}disabled{% endif %}>Comment</button>
+    </form>
+
+    <div class="audit">
+      <div class="label">Audit trail</div>
+      <div class="audit-item"><span>Invoice ID</span><span class="mono">{{ invoice.id }}</span></div>
+      <div class="audit-item"><span>Status</span><span class="mono">{{ invoice.status }}</span></div>
+    </div>
+  </div>
+</div>
+<script>
+// Progressive enhancement only — the form still submits normally without JS.
+// Pass 2 (design review) decision: disable + "Saving..." on click, not a silent wait.
+document.querySelectorAll('.detail form').forEach(function (form) {
+  form.addEventListener('submit', function () {
+    var btn = form.querySelector('button');
+    if (btn && !btn.disabled) { btn.dataset.label = btn.textContent; btn.textContent = 'Saving...'; btn.disabled = true; }
+  });
+});
+</script>
+{% endblock %}

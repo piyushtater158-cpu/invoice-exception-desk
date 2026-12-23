@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Exception Queue &mdash; Invoice Exception Desk{% endblock %}
+{% block content %}
+<div class="screen">
+  <h2>Accountant Exception Queue</h2>
+  <p class="hint">Click any invoice to see its three-way-match detail, confidence, and available actions.</p>
+
+  <div class="panel">
+    {% if invoices %}
+    <table>
+      <thead>
+        <tr><th>Vendor</th><th>Invoice #</th><th>PO Reference</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for invoice in invoices %}
+        <tr class="row-link">
+          <td><a href="/invoice/{{ invoice.id }}">{{ invoice.vendor }}</a></td>
+          <td class="mono"><a href="/invoice/{{ invoice.id }}">{{ invoice.invoice_number }}</a></td>
+          <td class="mono"><a href="/invoice/{{ invoice.id }}">{{ invoice.fields.po_reference if invoice.fields else "—" }}</a></td>
+          <td>
+            <a href="/invoice/{{ invoice.id }}">
+              {% if invoice.status in ("approved", "rejected", "pending_clarification") %}
+                <span class="chip {{ invoice.status }}">Resolved &middot; {{ invoice.status.replace('_', ' ') | title }}</span>
+              {% elif invoice.status == "clean" %}
+                <span class="chip clean">Clean &mdash; auto-passed</span>
+              {% elif invoice.status == "manual_entry" %}
+                <span class="chip manual_entry">{{ (invoice.exception_type or "manual entry").replace('_', ' ') | title }}</span>
+              {% else %}
+                <span class="chip {{ invoice.exception_type }}">{{ invoice.exception_type.replace('_', ' ') | title }}</span>
+              {% endif %}
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">
+      <h3>All caught up</h3>
+      <p>No invoices in the queue.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

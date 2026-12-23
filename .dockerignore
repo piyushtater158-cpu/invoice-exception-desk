@@ -1,0 +1,17 @@
+# Kept in sync with .gcloudignore -- both exclude the same build-irrelevant
+# paths (local venv/weights/tooling state) from the respective build context.
+.git/
+.venv/
+models/
+.data/
+.pytest_cache/
+__pycache__/
+tests/__pycache__/
+*.pyc
+*.egg-info/
+eval_results/
+.env
+.gstack/
+.claude/
+designs/
+tests/

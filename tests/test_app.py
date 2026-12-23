@@ -1,0 +1,323 @@
+"""Tests for app.py's FastAPI routes. Forces DEMO_FIXTURE_MODE=1 so the suite
+never makes a real network call — this is an integration test of the routes/
+wiring, not of a live LLM (that's the separate, explicitly-skipped test in
+test_llm_client.py).
+"""
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
+    monkeypatch.setenv("DEMO_FIXTURE_MODE", "1")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    import importlib
+    import app as app_module
+
+    importlib.reload(app_module)  # re-run startup wiring fresh per test
+    with TestClient(app_module.app) as c:
+        yield c
+
+
+def test_root_redirects_to_queue(client):
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code in (301, 302, 307, 308)
+    assert response.headers["location"] == "/queue"
+
+
+def test_queue_lists_all_fifteen_invoices(client):
+    response = client.get("/queue")
+    assert response.status_code == 200
+    assert response.text.count('role="row-link"') >= 15 or response.text.count("/invoice/") >= 15
+
+
+def test_queue_shows_fixture_mode_banner_when_no_real_key(client):
+    response = client.get("/queue")
+    assert "fixture" in response.text.lower()
+
+
+def test_queue_shows_each_vendor_name(client):
+    response = client.get("/queue")
+    assert "Anand Steel Traders" in response.text
+    assert "Kaveri Auto Components" in response.text
+
+
+def test_queue_shows_empty_state_when_no_invoices(client):
+    # The approved wireframe has an explicit all-clear/empty-queue state
+    # (templates/queue.html's .empty-state branch) that was built but never
+    # exercised by any test, since seeding always loads 15 invoices.
+    import app as app_module
+
+    app_module.app.state.storage._invoices = []
+    response = client.get("/queue")
+    assert response.status_code == 200
+    assert "All caught up" in response.text
+    assert "No invoices in the queue" in response.text
+
+
+def test_invoice_detail_renders_flagged_case(client):
+    response = client.get("/invoice/exc-price-01")
+    assert response.status_code == 200
+    assert "price" in response.text.lower()
+    assert "fixture-mode note" in response.text
+
+
+def test_invoice_detail_renders_clean_case_with_disabled_actions(client):
+    response = client.get("/invoice/clean-01")
+    assert response.status_code == 200
+    assert "disabled" in response.text
+
+
+def test_invoice_detail_clean_case_shows_three_way_comparison(client):
+    # clean-01: PO-4402, 280 units @ 444.64, 18.0% tax, GRN-9021-style receipt.
+    # The reviewer must be able to see the invoice/PO/GRN numbers side by side
+    # to actually verify "clean" rather than take it on faith.
+    response = client.get("/invoice/clean-01")
+    assert response.status_code == 200
+    text = response.text
+    assert "PO-4402" in text
+    assert "444.64" in text  # invoice AND PO unit price, same value here
+    assert "18.0" in text  # tax rate, invoice and PO
+    assert "280" in text  # quantity, invoice/PO/GRN
+    # the match detail string must show for clean invoices too, not just flagged ones
+    assert "matched within tolerance" in text.lower()
+
+
+def test_invoice_detail_price_mismatch_highlights_the_invoice_value(client):
+    # exc-price-01: invoice 176.40 vs PO-4471's 168.00, 5% off (over the 2% tolerance).
+    # Design language (approved mockup): mismatched invoice figures render in the
+    # .bad-val red/bold style, not plain text indistinguishable from a match.
+    response = client.get("/invoice/exc-price-01")
+    assert response.status_code == 200
+    assert 'class="mono bad-val">176.4<' in response.text
+
+
+def test_invoice_detail_clean_case_has_no_bad_val_highlighting(client):
+    response = client.get("/invoice/clean-01")
+    assert response.status_code == 200
+    assert "bad-val" not in response.text
+
+
+def test_invoice_detail_missing_po_case_says_so_clearly(client):
+    # exc-po-01 cites PO-4499, which is deliberately absent from the PO feed.
+    response = client.get("/invoice/exc-po-01")
+    assert response.status_code == 200
+    assert "no purchase order" in response.text.lower()
+
+
+def test_invoice_detail_manual_entry_case_shows_comparison_when_fields_exist(client):
+    # exc-scan-01 is low-confidence, not a hard extraction failure, so fields
+    # ARE populated even though it's routed to manual_entry — the comparison
+    # should still render using those (uncertain) extracted values.
+    response = client.get("/invoice/exc-scan-01")
+    assert response.status_code == 200
+    assert "PO-4530" in response.text
+
+
+def test_invoice_detail_flagged_case_shows_the_real_source_citation(client):
+    # D1: the citation must name the real PO, never the old fake "(source:
+    # fixture)" label that only described where the explanation text came from.
+    response = client.get("/invoice/exc-price-01")
+    assert response.status_code == 200
+    assert "Source: PO PO-4471 unit price line" in response.text
+    assert "(source: fixture)" not in response.text
+    assert "(source: llm)" not in response.text
+
+
+def test_invoice_detail_manual_entry_case_shows_scan_source_citation(client):
+    # exc-scan-01: a file/page + confidence citation, not a line reference —
+    # the unreadable-scan case is by definition too degraded to point to a line.
+    response = client.get("/invoice/exc-scan-01")
+    assert response.status_code == 200
+    assert "Source: Scanned PDF, page 1 (OCR confidence 0.29 avg)" in response.text
+
+
+def test_invoice_detail_unknown_id_is_404(client):
+    response = client.get("/invoice/does-not-exist")
+    assert response.status_code == 404
+
+
+def test_approve_flagged_invoice_updates_status(client):
+    response = client.post("/invoice/exc-price-01/approve", follow_redirects=False)
+    assert response.status_code in (302, 303, 307, 308)
+    follow = client.get("/invoice/exc-price-01")
+    assert "approved" in follow.text.lower()
+
+
+def test_reject_flagged_invoice_updates_status(client):
+    client.post("/invoice/exc-qty-01/reject", follow_redirects=False)
+    follow = client.get("/invoice/exc-qty-01")
+    assert "rejected" in follow.text.lower()
+
+
+def test_comment_sets_pending_clarification(client):
+    client.post("/invoice/exc-tax-01/comment", data={"text": "Please confirm the GST rate."}, follow_redirects=False)
+    follow = client.get("/invoice/exc-tax-01")
+    assert "pending" in follow.text.lower() or "clarification" in follow.text.lower()
+
+
+def test_approve_already_resolved_invoice_is_rejected_not_silently_reapplied(client):
+    client.post("/invoice/exc-price-01/approve")
+    second = client.post("/invoice/exc-price-01/approve")
+    assert second.status_code == 409
+
+
+def test_approve_clean_invoice_is_rejected_nothing_to_approve(client):
+    response = client.post("/invoice/clean-01/approve")
+    assert response.status_code == 409
+
+
+def test_scorecard_renders_straight_through_rate(client):
+    response = client.get("/scorecard")
+    assert response.status_code == 200
+    assert "straight-through" in response.text.lower()
+
+
+def test_scorecard_labels_fixture_mode_accuracy_as_not_a_real_eval(client):
+    response = client.get("/scorecard")
+    # must never claim a real extraction-accuracy score while running on fixture data
+    assert "fixture" in response.text.lower()
+
+
+def test_scorecard_has_no_explanation_quality_in_fixture_mode(client):
+    # Fixture mode never runs the judge (pipeline.py skips it for is_fixture
+    # clients) — the scorecard must show the honest "not yet computed" hint,
+    # never a fabricated percentage.
+    response = client.get("/scorecard")
+    assert "not yet computed" in response.text.lower()
+
+
+def test_scorecard_aggregates_real_explanation_quality_scores_when_present(client):
+    # Simulates what pipeline.py would have stored from a real (non-fixture)
+    # judge pass, by writing scores directly into storage — exercises app.py's
+    # aggregation logic independent of live-mode network calls.
+    import app as app_module
+
+    storage = app_module.app.state.storage
+    storage.update_invoice("exc-price-01", {"explanation_quality_score": 1.0})
+    storage.update_invoice("exc-qty-01", {"explanation_quality_score": 0.5})
+    response = client.get("/scorecard")
+    assert "75%" in response.text  # average of 1.0 and 0.5
+    assert "not yet computed" not in response.text.lower()
+
+
+def test_documents_page_shows_all_four_sample_documents(client):
+    response = client.get("/documents")
+    assert response.status_code == 200
+    text = response.text
+    assert "demo-po-clean" in text or "PO-9900" in text
+    assert "Bluewave Components" in text
+    assert "GRN-9900" in text
+
+
+def test_documents_page_shows_ready_status_for_clean_samples(client):
+    response = client.get("/documents")
+    assert "ready" in response.text.lower()
+
+
+def test_documents_page_shows_unverified_status_for_garbled_samples(client):
+    response = client.get("/documents")
+    assert "unverified" in response.text.lower()
+
+
+def test_submit_document_rejects_unknown_doc_type(client):
+    response = client.post(
+        "/documents/submit",
+        data={"doc_type": "sales_order"},
+        files={"file": ("test.txt", b"some text", "text/plain")},
+    )
+    assert response.status_code == 400
+
+
+def test_submit_document_real_text_file_shows_a_result_not_a_crash(client):
+    # Fixture mode's FixtureLLMClient only recognizes pre-registered golden
+    # prompts, so a genuinely new uploaded document always comes back
+    # "unverified" here -- real submission is a live/local-mode feature. The
+    # point of this test is that it degrades honestly (200, a shown result),
+    # never a 500.
+    response = client.post(
+        "/documents/submit",
+        data={"doc_type": "po"},
+        files={"file": ("new_po.txt", b"PURCHASE ORDER\nPO Number: PO-UPLOAD-01\nVendor: Upload Test\n", "text/plain")},
+    )
+    assert response.status_code == 200
+    assert "unverified" in response.text.lower()
+
+
+def test_submit_document_corrupt_file_shows_a_clear_error_not_a_crash(client):
+    response = client.post(
+        "/documents/submit",
+        data={"doc_type": "po"},
+        files={"file": ("broken.pdf", b"not actually a pdf", "application/pdf")},
+    )
+    assert response.status_code == 200
+    assert "could not read" in response.text.lower()
+
+
+def test_runbook_renders_failure_modes(client):
+    response = client.get("/runbook")
+    assert response.status_code == 200
+    assert "unreadable scan" in response.text.lower()
+    assert "missing po" in response.text.lower()
+
+
+def test_no_startup_error_without_key_when_fixture_mode_set(client):
+    # fixture exists only to prove the app module imported/started cleanly
+    assert client.get("/queue").status_code == 200
+
+
+def test_startup_raises_clearly_with_neither_key_nor_fixture_mode(monkeypatch):
+    monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("DEMO_FIXTURE_MODE", raising=False)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    import importlib
+    import app as app_module
+
+    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY|DEMO_FIXTURE_MODE|LLM_PROVIDER"):
+        importlib.reload(app_module)
+        with TestClient(app_module.app):
+            pass
+
+
+def test_ollama_provider_wins_even_when_openrouter_key_is_present(monkeypatch):
+    monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test-not-used")
+    monkeypatch.setenv("LOCAL_MODEL", "qwen3.5:0.8b")
+    monkeypatch.delenv("DEMO_FIXTURE_MODE", raising=False)
+    import app as app_module
+
+    llm, mode, model = app_module._build_llm_and_mode()
+    assert mode == "local"
+    assert model == "qwen3.5:0.8b"
+    assert llm.model == "qwen3.5:0.8b"
+    assert llm.base_url.startswith("http://127.0.0.1:11434")
+
+
+def test_openvino_provider_selects_npu_client(monkeypatch):
+    monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
+    monkeypatch.setenv("LLM_PROVIDER", "openvino")
+    monkeypatch.setenv("LOCAL_MODEL", "models/openvino/TinyLlama-1.1B-Chat-v1.0-int4-ov")
+    monkeypatch.setenv("LOCAL_DEVICE", "NPU")
+    monkeypatch.delenv("DEMO_FIXTURE_MODE", raising=False)
+    import app as app_module
+
+    llm, mode, model = app_module._build_llm_and_mode()
+    assert mode == "local"
+    assert "NPU" in model
+    assert llm.device == "NPU"
+    assert llm.model.endswith("TinyLlama-1.1B-Chat-v1.0-int4-ov")
+
+
+def test_unknown_llm_provider_raises(monkeypatch):
+    monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
+    monkeypatch.setenv("LLM_PROVIDER", "not-a-provider")
+    import app as app_module
+
+    with pytest.raises(RuntimeError, match="Unknown LLM_PROVIDER"):
+        app_module._build_llm_and_mode()

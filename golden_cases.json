@@ -1,0 +1,250 @@
+{
+  "_comment": "Golden set for the Invoice Exception Desk eval harness. 15 cases: 9 clean + 6 planted exceptions (one exception type per invoice, per the design doc's Open Questions resolution). raw_text simulates the text a document-extraction layer (Docling) would hand to the LLM extractor; for 'unreadable_scan' it is deliberately sparse/garbled. 'expected' is the ground-truth extraction used to score extraction accuracy (Eval Methodology, per-field-type tolerances). 'po' and 'grn' are looked up from data/purchase_orders.csv and data/goods_receipts.csv by po_reference; match.py never reads expected_match directly, it's assertion-only for tests.",
+  "seed_audit_log": [
+    {
+      "vendor": "Suresh Fasteners Pvt Ltd",
+      "invoice_number": "INV-2231",
+      "amount": 26432.00,
+      "date": "2026-12-10",
+      "ledger_ref": "PL-5521",
+      "status": "paid"
+    }
+  ],
+  "cases": [
+    {
+      "id": "clean-01",
+      "exception_type": "clean",
+      "raw_text": "INVOICE\nVendor: Anand Steel Traders\nInvoice #: INV-2219\nDate: 2026-11-20\nPO Reference: PO-4402\nQty: 280 units\nUnit Price: INR 444.64\nGST: 18.0%\nTotal: INR 1,46,910.00",
+      "expected": {
+        "vendor": "Anand Steel Traders",
+        "invoice_number": "INV-2219",
+        "invoice_date": "2026-11-20",
+        "po_reference": "PO-4402",
+        "quantity": 280,
+        "unit_price": 444.64,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "clean-02",
+      "exception_type": "clean",
+      "raw_text": "INVOICE\nVendor: Horizon Textiles\nInvoice #: INV-3101\nDate: 2026-11-21\nPO Reference: PO-4410\nQty: 150 units\nUnit Price: INR 210.00\nGST: 5.0%\nTotal: INR 33,075.00",
+      "expected": {
+        "vendor": "Horizon Textiles",
+        "invoice_number": "INV-3101",
+        "invoice_date": "2026-11-21",
+        "po_reference": "PO-4410",
+        "quantity": 150,
+        "unit_price": 210.00,
+        "tax_rate": 5.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "clean-03",
+      "exception_type": "clean",
+      "raw_text": "INVOICE\nVendor: Prime Logistics Services\nInvoice #: INV-3102\nDate: 2026-11-21\nPO Reference: PO-4418\nQty: 60 units\nUnit Price: INR 825.00\nGST: 18.0%\nTotal: INR 58,410.00",
+      "expected": {
+        "vendor": "Prime Logistics Services",
+        "invoice_number": "INV-3102",
+        "invoice_date": "2026-11-21",
+        "po_reference": "PO-4418",
+        "quantity": 60,
+        "unit_price": 825.00,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "clean-04",
+      "exception_type": "clean",
+      "raw_text": "INVOICE\nVendor: Nexus Components Ltd\nInvoice #: INV-3103\nDate: 2026-11-22\nPO Reference: PO-4425\nQty: 300 units\nUnit Price: INR 95.50\nGST: 12.0%\nTotal: INR 32,088.00",
+      "expected": {
+        "vendor": "Nexus Components Ltd",
+        "invoice_number": "INV-3103",
+        "invoice_date": "2026-11-22",
+        "po_reference": "PO-4425",
+        "quantity": 300,
+        "unit_price": 95.50,
+        "tax_rate": 12.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "clean-05",
+      "exception_type": "clean",
+      "raw_text": "INVOICE\nVendor: Sunrise Packaging Co.\nInvoice #: INV-3104\nDate: 2026-11-22\nPO Reference: PO-4433\nQty: 500 units\nUnit Price: INR 18.40\nGST: 18.0%\nTotal: INR 10,856.00",
+      "expected": {
+        "vendor": "Sunrise Packaging Co.",
+        "invoice_number": "INV-3104",
+        "invoice_date": "2026-11-22",
+        "po_reference": "PO-4433",
+        "quantity": 500,
+        "unit_price": 18.40,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "clean-06",
+      "exception_type": "clean",
+      "raw_text": "INVOICE\nVendor: Everest Hardware Supplies\nInvoice #: INV-3105\nDate: 2026-11-23\nPO Reference: PO-4441\nQty: 80 units\nUnit Price: INR 612.00\nGST: 18.0%\nTotal: INR 57,772.80",
+      "expected": {
+        "vendor": "Everest Hardware Supplies",
+        "invoice_number": "INV-3105",
+        "invoice_date": "2026-11-23",
+        "po_reference": "PO-4441",
+        "quantity": 80,
+        "unit_price": 612.00,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "clean-07",
+      "exception_type": "clean",
+      "raw_text": "INVOICE\nVendor: Coastal Freight Carriers\nInvoice #: INV-3106\nDate: 2026-11-23\nPO Reference: PO-4448\nQty: 1 unit\nUnit Price: INR 42000.00\nGST: 18.0%\nTotal: INR 49,560.00",
+      "expected": {
+        "vendor": "Coastal Freight Carriers",
+        "invoice_number": "INV-3106",
+        "invoice_date": "2026-11-23",
+        "po_reference": "PO-4448",
+        "quantity": 1,
+        "unit_price": 42000.00,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "clean-08",
+      "exception_type": "clean",
+      "raw_text": "INVOICE\nVendor: Vertex Industrial Tools\nInvoice #: INV-3107\nDate: 2026-11-24\nPO Reference: PO-4455\nQty: 200 units\nUnit Price: INR 145.00\nGST: 28.0%\nTotal: INR 37,120.00",
+      "expected": {
+        "vendor": "Vertex Industrial Tools",
+        "invoice_number": "INV-3107",
+        "invoice_date": "2026-11-24",
+        "po_reference": "PO-4455",
+        "quantity": 200,
+        "unit_price": 145.00,
+        "tax_rate": 28.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "clean-09",
+      "exception_type": "clean",
+      "raw_text": "INVOICE\nVendor: Meridian Office Supplies\nInvoice #: INV-3108\nDate: 2026-11-24\nPO Reference: PO-4462\nQty: 400 units\nUnit Price: INR 32.75\nGST: 12.0%\nTotal: INR 14,672.00",
+      "expected": {
+        "vendor": "Meridian Office Supplies",
+        "invoice_number": "INV-3108",
+        "invoice_date": "2026-11-24",
+        "po_reference": "PO-4462",
+        "quantity": 400,
+        "unit_price": 32.75,
+        "tax_rate": 12.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "exc-price-01",
+      "exception_type": "price_mismatch",
+      "raw_text": "INVOICE\nVendor: Kaveri Auto Components\nInvoice #: INV-2231\nDate: 2026-12-01\nPO Reference: PO-4471\nPart: AX-2210\nQty: 500 units\nUnit Price: INR 176.40\nGST: 18.0%\nTotal: INR 1,04,076.00",
+      "expected": {
+        "vendor": "Kaveri Auto Components",
+        "invoice_number": "INV-2231",
+        "invoice_date": "2026-12-01",
+        "po_reference": "PO-4471",
+        "quantity": 500,
+        "unit_price": 176.40,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "flagged", "exception_type": "price_mismatch"}
+    },
+    {
+      "id": "exc-qty-01",
+      "exception_type": "quantity_mismatch",
+      "raw_text": "INVOICE\nVendor: Global Tooling Co.\nInvoice #: INV-2244\nDate: 2026-12-02\nPO Reference: PO-4390\nPart: TL-880\nQty: 120 units\nUnit Price: INR 2849.00\nGST: 18.0%\nTotal: INR 4,03,398.40",
+      "expected": {
+        "vendor": "Global Tooling Co.",
+        "invoice_number": "INV-2244",
+        "invoice_date": "2026-12-02",
+        "po_reference": "PO-4390",
+        "quantity": 120,
+        "unit_price": 2849.00,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "flagged", "exception_type": "quantity_mismatch"}
+    },
+    {
+      "id": "exc-dup-01",
+      "exception_type": "duplicate_invoice",
+      "raw_text": "INVOICE\nVendor: Suresh Fasteners Pvt Ltd\nInvoice #: INV-2231\nDate: 2026-12-21\nPO Reference: PO-4350\nQty: 40 units\nUnit Price: INR 560.00\nGST: 18.0%\nTotal: INR 26,432.00",
+      "expected": {
+        "vendor": "Suresh Fasteners Pvt Ltd",
+        "invoice_number": "INV-2231",
+        "invoice_date": "2026-12-21",
+        "po_reference": "PO-4350",
+        "quantity": 40,
+        "unit_price": 560.00,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "flagged", "exception_type": "duplicate_invoice"}
+    },
+    {
+      "id": "exc-po-01",
+      "exception_type": "missing_po",
+      "raw_text": "INVOICE\nVendor: Veda Logistics\nInvoice #: INV-2256\nDate: 2026-12-03\nPO Reference: PO-4499\nQty: 35 units\nUnit Price: INR 1600.00\nGST: 18.0%\nTotal: INR 66,080.00",
+      "expected": {
+        "vendor": "Veda Logistics",
+        "invoice_number": "INV-2256",
+        "invoice_date": "2026-12-03",
+        "po_reference": "PO-4499",
+        "quantity": 35,
+        "unit_price": 1600.00,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "flagged", "exception_type": "missing_po"}
+    },
+    {
+      "id": "exc-tax-01",
+      "exception_type": "tax_mismatch",
+      "raw_text": "INVOICE\nVendor: Shree Metal Works\nInvoice #: INV-2261\nDate: 2026-12-04\nPO Reference: PO-4512\nQty: 50 units\nUnit Price: INR 1700.00\nGST: 12.0%\nTotal: INR 95,200.00",
+      "expected": {
+        "vendor": "Shree Metal Works",
+        "invoice_number": "INV-2261",
+        "invoice_date": "2026-12-04",
+        "po_reference": "PO-4512",
+        "quantity": 50,
+        "unit_price": 1700.00,
+        "tax_rate": 12.0
+      },
+      "expected_match": {"status": "flagged", "exception_type": "tax_mismatch"}
+    },
+    {
+      "id": "exc-scan-01",
+      "exception_type": "unreadable_scan",
+      "raw_text": "lNV0οICE\n V#ndor: N?nd? P?ck?...  [scan degraded, OCR dropout]\nInv#: ___-2278\nD?t?: __-__-____\nP0 R?f: ____\nQ?y: __ u_its\nU_it Pr?c?: ___?\nG5T: __%\nT?t?l: ???",
+      "source_page": 1,
+      "simulated_confidence": {
+        "vendor": 0.40,
+        "invoice_number": 0.38,
+        "invoice_date": 0.35,
+        "po_reference": 0.15,
+        "quantity": 0.30,
+        "unit_price": 0.25,
+        "tax_rate": 0.20
+      },
+      "expected": {
+        "vendor": "Nanda Packaging",
+        "invoice_number": "INV-2278",
+        "invoice_date": "2026-12-05",
+        "po_reference": "PO-4530",
+        "quantity": 25,
+        "unit_price": 590.00,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "manual_entry", "exception_type": "unreadable_scan"}
+    }
+  ]
+}

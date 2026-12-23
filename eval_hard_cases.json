@@ -1,0 +1,101 @@
+{
+  "_comment": "Harder invoice-text variants for local-model evals. Same 7-field ground truth and expected match as the source golden case; wording is less labeled so a model cannot succeed by copying 'Vendor:' / 'GST: 18.0%' templates. Not used to seed the review UI.",
+  "cases": [
+    {
+      "id": "hard-01",
+      "source_id": "clean-01",
+      "exception_type": "clean",
+      "raw_text": "TAX INVOICE\nSold by Anand Steel Traders\nInvoice No. INV-2219\nInvoice Date: 20 Nov 2026\nPO No. PO-4402\nPart: ST-4402\nQuantity: 280 units\nRate: INR 444.64 per unit\nGST 18 percent\nInvoice Total: INR 1,46,910.00",
+      "expected": {
+        "vendor": "Anand Steel Traders",
+        "invoice_number": "INV-2219",
+        "invoice_date": "2026-11-20",
+        "po_reference": "PO-4402",
+        "quantity": 280,
+        "unit_price": 444.64,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "hard-02",
+      "source_id": "clean-05",
+      "exception_type": "clean",
+      "raw_text": "Sunrise Packaging Co. commercial invoice\nNo: INV-3104 dated 22/11/2026\nAgainst purchase order PO-4433\nSupplied 500 units at Rs. 18.40 each\nTax: GST at 18%\nAmount payable INR 10,856.00",
+      "expected": {
+        "vendor": "Sunrise Packaging Co.",
+        "invoice_number": "INV-3104",
+        "invoice_date": "2026-11-22",
+        "po_reference": "PO-4433",
+        "quantity": 500,
+        "unit_price": 18.40,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    },
+    {
+      "id": "hard-03",
+      "source_id": "exc-price-01",
+      "exception_type": "price_mismatch",
+      "raw_text": "Kaveri Auto Components\nBill INV-2231 | 01 Dec 2026\nPurchase Order No. PO-4471\nItem AX-2210\nQty 500\nUnit Rate INR 176.40\nGST 18 percent extra\nTotal INR 1,04,076.00",
+      "expected": {
+        "vendor": "Kaveri Auto Components",
+        "invoice_number": "INV-2231",
+        "invoice_date": "2026-12-01",
+        "po_reference": "PO-4471",
+        "quantity": 500,
+        "unit_price": 176.40,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "flagged", "exception_type": "price_mismatch"}
+    },
+    {
+      "id": "hard-04",
+      "source_id": "exc-qty-01",
+      "exception_type": "quantity_mismatch",
+      "raw_text": "GLOBAL TOOLING CO.\nInvoice number INV-2244\nDate 2 December 2026\nOrder ref PO-4390\nPart TL-880 billed quantity 120 units\nPrice per unit 2849.00 INR\nApplicable GST rate 18 percent\nGross INR 4,03,398.40",
+      "expected": {
+        "vendor": "Global Tooling Co.",
+        "invoice_number": "INV-2244",
+        "invoice_date": "2026-12-02",
+        "po_reference": "PO-4390",
+        "quantity": 120,
+        "unit_price": 2849.00,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "flagged", "exception_type": "quantity_mismatch"}
+    },
+    {
+      "id": "hard-05",
+      "source_id": "exc-tax-01",
+      "exception_type": "tax_mismatch",
+      "raw_text": "Tax invoice from Shree Metal Works\nInv INV-2261 issued 04-12-2026\nPO No. PO-4512\n50 units x INR 1,700.00\nGST charged at 12 percent (not 18)\nTotal INR 95,200.00",
+      "expected": {
+        "vendor": "Shree Metal Works",
+        "invoice_number": "INV-2261",
+        "invoice_date": "2026-12-04",
+        "po_reference": "PO-4512",
+        "quantity": 50,
+        "unit_price": 1700.00,
+        "tax_rate": 12.0
+      },
+      "expected_match": {"status": "flagged", "exception_type": "tax_mismatch"}
+    },
+    {
+      "id": "hard-06",
+      "source_id": "clean-07",
+      "exception_type": "clean",
+      "raw_text": "Coastal Freight Carriers — freight bill\nInvoice #: INV-3106\nDated: 23 Nov 2026\nCustomer PO: PO-4448\n1 unit line haul\nUnit price: INR 42,000.00\nGST: 18 percent included in computation\nTotal due: INR 49,560.00",
+      "expected": {
+        "vendor": "Coastal Freight Carriers",
+        "invoice_number": "INV-3106",
+        "invoice_date": "2026-11-23",
+        "po_reference": "PO-4448",
+        "quantity": 1,
+        "unit_price": 42000.00,
+        "tax_rate": 18.0
+      },
+      "expected_match": {"status": "clean", "exception_type": null}
+    }
+  ]
+}

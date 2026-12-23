@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Runbook &mdash; Invoice Exception Desk{% endblock %}
+{% block content %}
+<div class="screen">
+  <h2>Runbook</h2>
+  <p class="hint">What each failure mode means and what to do about it.</p>
+  <div class="panel">
+    <div class="runbook-entry">
+      <h4>Unreadable scan</h4>
+      <p>Extraction confidence fell below the 0.5 review threshold (simulating Docling OCR confidence). The invoice is routed to manual entry rather than auto-passed or auto-rejected on a guess. Fix: request a clearer scan from the vendor, or enter the fields by hand.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>Missing PO</h4>
+      <p>The invoice cites a purchase order number that isn't in the PO feed. Fix: confirm with procurement whether a PO exists outside the system, or reject the invoice pending one.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>Price mismatch</h4>
+      <p>Invoice unit price deviates more than 2% from the PO's contracted unit price. Fix: request a corrected invoice, or approve with an override and a logged reason.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>Quantity mismatch</h4>
+      <p>Invoice quantity doesn't match the goods receipt. Fix: confirm whether a partial shipment is still outstanding before approving.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>Duplicate invoice</h4>
+      <p>This vendor/invoice-number pair already exists in the audit log. Fix: reject and notify the vendor the invoice was already settled.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>Tax mismatch</h4>
+      <p>Invoice GST rate doesn't match the PO/contract tax schedule. Fix: request a corrected tax invoice before payment &mdash; this is a compliance risk, not just a pricing one.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>Explainer failure</h4>
+      <p>If the LLM explanation call fails, the invoice still shows with a fallback "Automated explanation unavailable" message &mdash; never a blank panel or a crash.</p>
+    </div>
+  </div>
+
+  <h2 style="margin-top:28px;">Known caveats (read before trusting the scorecard)</h2>
+  <div class="panel">
+    <div class="runbook-entry">
+      <h4>Train/test overlap</h4>
+      <p>The 15-invoice golden set is both the eval ground truth and the literal content shown in this demo. Any "v2 beat v1" prompt-quality claim is a within-sample improvement, not a held-out accuracy claim &mdash; it has not been tested against invoices the prompt wasn't tuned on. Local-model scores on this labeled text, and on the harder wording slice in eval_hard_cases.json, are still not a claim about real vendor PDFs.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>Local vs fixture scorecard</h4>
+      <p>Local Ollama mode, local OpenVINO NPU mode, and OpenRouter live mode compute extraction accuracy and explanation quality from real model output. Fixture mode still shows those figures as not computed, never a canned placeholder dressed up as a score.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>NPU vs Arc GPU on this laptop</h4>
+      <p>Intel AI Boost is visible to OpenVINO as NPU. Ollama cannot run GGUF models on that NPU. The Arc 130T iGPU is the Ollama accelerator after OLLAMA_IGPU_ENABLE=1. Official Qwen3.5 OpenVINO NF4 weights were rejected by this NPU 3720 compiler; NPU evals therefore use symmetric INT4 IR models. The smallest passer on this laptop is Qwen2.5-Coder-1.5B-Instruct-int4-cw-ov on the NPU.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>Seeded-state revisit risk</h4>
+      <p>State resets on every app restart (a free-tier host recycles idle instances). A duplicate-invoice story that worked on a first visit may not reproduce on a second visit after a cold restart, because the audit-log entry that caught the duplicate is gone. This is a known, accepted tradeoff of the seeded-demo-state approach, not a bug.</p>
+    </div>
+    <div class="runbook-entry">
+      <h4>Build-hour estimates</h4>
+      <p>Per-task effort estimates in the design doc were never quantified against the actual weekend-scale time budget for this solo build. Treat them as rough judgment calls, not a verified schedule.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

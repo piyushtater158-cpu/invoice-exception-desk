@@ -1,0 +1,532 @@
+<!-- Design direction: "premium glassmorphic" (v4 — chosen after /design-shotgun
+     explored 5 directions: enterprise-dashboard, dimensional-editorial, warm-fintech,
+     technical-ops-console, and this one). Frosted translucent panels, floating
+     layered depth, 3D-styled gauge bezels — "visually alive", not flat. Ford-blue
+     accent on a soft gradient backdrop. No Ford oval/wordmark/company name used
+     anywhere — independent portfolio project, not an official Ford product (an
+     earlier Flow generation briefly hallucinated the real Ford logo onto a fake
+     "executive report"; that image was discarded and every later prompt explicitly
+     excluded it). Reference moodboard: designs/flow-exploration/variant-E-glassmorphic-approved.jpg.
+     All decisions from /plan-design-review are preserved under the new visual skin:
+     Inter + monospace typography (Pass 4), asymmetric scorecard weighting (Pass 4),
+     SVG checkmark instead of emoji (Pass 4), keyboard-operable queue rows + visible
+     focus rings + darkened warning-chip text for contrast (Pass 6 a11y), "Saving..."
+     button loading state (Pass 2), real Runbook screen (Pass 7). Desktop-only
+     (>=1024px) by explicit decision (Pass 6) — no responsive breakpoints here. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Invoice Exception Desk — mockup</title>
+<style>
+  :root{
+    --ford-blue:#00338d;
+    --ford-blue-dark:#001f54;
+    --accent:#0062cc;
+    --bg:#f3f5f8;
+    --panel:#ffffff;
+    --ink:#1b2430;
+    --muted:#5b6b7c;
+    --line:#e1e6ec;
+    --ok:#1c7a4b;
+    --warn:#7a3c08; /* darkened from #b4580a — original measured ~4.43:1 on #fff3e6, just under the 4.5:1 minimum; verify this exact shade with a contrast tool at implementation time */
+    --bad:#b02a2a;
+    --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; color:var(--ink); min-height:100vh; position:relative;
+    /* soft gradient backdrop so glass panels have something to show translucency against */
+    background:
+      radial-gradient(900px 560px at 12% -8%, rgba(0,98,204,.22), transparent 60%),
+      radial-gradient(760px 560px at 108% 6%, rgba(0,51,141,.20), transparent 55%),
+      radial-gradient(640px 480px at 50% 115%, rgba(28,122,75,.10), transparent 60%),
+      linear-gradient(180deg, #e9eef7 0%, #f4f7fb 45%, #eceff6 100%);
+    font-family:"Inter", -apple-system, "Segoe UI", sans-serif; /* Inter is the primary typeface — decided in design review, replacing the system-ui default */
+    -webkit-font-smoothing:antialiased;
+  }
+  .mono{font-family:"JetBrains Mono", Consolas, monospace;} /* figures, citations, confidence values — "this is data, read it precisely" */
+  :focus-visible{outline:3px solid var(--accent); outline-offset:2px;} /* visible, themed focus ring — never removed, never browser default */
+  /* Glass panel mixin: translucent-but-mostly-opaque white keeps contrast high
+     (per Pass 6's 4.5:1 decision — "dark text on light glass, strong contrast"),
+     while backdrop-filter + layered shadows give the floating depth the user asked for. */
+  .glass{
+    background:rgba(255,255,255,.72);
+    backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);
+    border:1px solid rgba(255,255,255,.6);
+    box-shadow:
+      0 1px 1px rgba(20,30,60,.04),
+      0 10px 24px -8px rgba(20,30,60,.12),
+      0 28px 56px -24px rgba(0,51,141,.18);
+  }
+
+  header{
+    background:linear-gradient(180deg,var(--ford-blue) 0%, var(--ford-blue-dark) 100%);
+    color:#fff; padding:22px 32px; display:flex; align-items:center; justify-content:space-between;
+    box-shadow:0 4px 14px rgba(0,31,84,.25);
+  }
+  header .brand{font-size:19px; font-weight:600; letter-spacing:.2px;}
+  header .brand small{display:block; font-size:11px; font-weight:400; opacity:.75; letter-spacing:.5px; text-transform:uppercase; margin-top:2px;}
+  header nav{display:flex; gap:22px; font-size:13px;}
+  header nav button{background:none; border:none; color:#fff; font:inherit; opacity:.85; cursor:pointer; padding:0 0 4px;}
+  header nav button.active{opacity:1; font-weight:600; border-bottom:2px solid #fff;}
+
+  .screen{max-width:1180px; margin:28px auto; padding:0 24px;}
+  .screen h2{font-size:15px; color:var(--muted); text-transform:uppercase; letter-spacing:.6px; margin:0 0 6px;}
+  .screen .hint{font-size:12px; color:var(--muted); margin:0 0 14px;}
+
+  .toolbar{display:flex; justify-content:flex-end; margin-bottom:10px;}
+  .toggle-btn{
+    border:1px solid var(--line); background:#fff; color:var(--ford-blue); font-size:12.5px; font-weight:600;
+    padding:7px 14px; border-radius:7px; cursor:pointer;
+  }
+  .toggle-btn:hover{background:#eef4ff;}
+
+  /* ---------- Screen 1: Exception Queue ---------- */
+  .queue-layout{display:grid; grid-template-columns:1fr 380px; gap:20px;}
+  .panel{
+    background:rgba(255,255,255,.72);
+    backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);
+    border-radius:16px; border:1px solid rgba(255,255,255,.6);
+    box-shadow:
+      0 1px 1px rgba(20,30,60,.04),
+      0 10px 24px -8px rgba(20,30,60,.12),
+      0 28px 56px -24px rgba(0,51,141,.18);
+  }
+  table{width:100%; border-collapse:collapse; font-size:13.5px;}
+  thead th{
+    text-align:left; padding:12px 16px; color:var(--muted); font-weight:600;
+    border-bottom:1px solid var(--line); font-size:11.5px; text-transform:uppercase; letter-spacing:.4px;
+  }
+  tbody td{padding:12px 16px; border-bottom:1px solid var(--line);}
+  tbody tr{cursor:pointer;}
+  tbody tr:hover{background:#f7f9fc;}
+  tbody tr.selected{background:#eef4ff;}
+  /* rows are keyboard-operable: tabindex + role="button" in markup, Enter/Space handled in JS — not click-only divs */
+  .chip{display:inline-block; padding:3px 10px; border-radius:20px; font-size:11.5px; font-weight:600; white-space:nowrap;}
+  .chip.clean{background:#e7f6ee; color:var(--ok);}
+  .chip.price, .chip.qty, .chip.dup{background:#fdeeea; color:var(--bad);}
+  .chip.po, .chip.tax{background:#fff3e6; color:var(--warn);}
+  .chip.scan{background:#f1f1f3; color:#5b5f66;}
+  .chip.approved{background:#e7f6ee; color:var(--ok);}
+  .chip.rejected{background:#f1e4e4; color:var(--bad);}
+  .chip.pending{background:#eef1fb; color:#3a4a8a;}
+  .amount{font-variant-numeric:tabular-nums; color:var(--muted);}
+
+  .detail{padding:20px; min-height:420px;}
+  .detail h3{margin:0 0 4px; font-size:16px;}
+  .detail .sub{color:var(--muted); font-size:12.5px; margin-bottom:16px;}
+  .compare{display:grid; grid-template-columns:1fr 1fr; gap:10px; background:#f7f9fc; border-radius:8px; padding:12px; margin-bottom:14px; font-size:13px;}
+  .compare div.label{color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.3px; margin-bottom:2px;}
+  .compare .bad-val{color:var(--bad); font-weight:600;}
+  .compare .ok-val{color:var(--ok); font-weight:600;}
+  .note{font-size:13px; line-height:1.5; color:#2a3645; margin-bottom:12px;}
+  .note .src{display:block; margin-top:8px; font-size:11.5px; color:var(--muted); background:#f3f5f8; padding:6px 8px; border-radius:6px;}
+  .actions{display:flex; gap:8px; margin-bottom:16px;}
+  .btn{border:none; border-radius:7px; padding:8px 14px; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit;}
+  .btn.approve{background:var(--ok); color:#fff;}
+  .btn.reject{background:var(--bad); color:#fff;}
+  .btn.comment{background:#eef1f5; color:var(--ink);}
+  .btn[disabled]{opacity:.5; cursor:default;}
+  .audit{border-top:1px solid var(--line); padding-top:12px;}
+  .audit .label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; margin-bottom:6px;}
+  .audit-item{font-size:12px; color:var(--muted); padding:4px 0; display:flex; justify-content:space-between;}
+
+  .conf-field{display:flex; justify-content:space-between; align-items:center; font-size:12.5px; padding:6px 0; border-bottom:1px dashed var(--line);}
+  .conf-bar{width:120px; height:6px; border-radius:4px; background:var(--line); overflow:hidden;}
+  .conf-bar span{display:block; height:100%; border-radius:4px;}
+  .manual-note{background:#fff8ee; border:1px solid #f0decb; border-radius:8px; padding:10px 12px; font-size:12.5px; color:#6b4a12; margin-bottom:12px;}
+
+  .empty-state{display:flex; flex-direction:column; align-items:center; justify-content:center; padding:80px 20px; text-align:center; color:var(--muted);}
+  .empty-state .check{width:48px; height:48px; margin-bottom:12px;}
+  .empty-state h3{color:var(--ink); margin:0 0 6px;}
+
+  /* ---------- Screen 2: Stakeholder Scorecard (asymmetric weighting — Pass 4 fix) ---------- */
+  .score-grid{display:grid; grid-template-columns:1.6fr 1fr 1fr; gap:18px; margin-bottom:24px; align-items:stretch;}
+  .score-card{
+    background:rgba(255,255,255,.72);
+    backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);
+    border-radius:18px; border:1px solid rgba(255,255,255,.6);
+    box-shadow:
+      0 1px 1px rgba(20,30,60,.04),
+      0 14px 28px -10px rgba(20,30,60,.14),
+      0 32px 60px -26px rgba(0,51,141,.2);
+    padding:20px; text-align:center; display:flex; flex-direction:column; justify-content:center;
+  }
+  .score-card.primary{padding:28px 20px;}
+  .score-card.primary .figure{font-size:48px;}
+  .score-card.primary .gauge{width:120px; height:120px;}
+  .score-card .figure{font-size:30px; font-weight:700; color:var(--ford-blue); margin:6px 0 2px;}
+  .score-card .label{font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px;}
+  .gauge{width:76px; height:76px; margin:0 auto 6px; filter:drop-shadow(0 2px 3px rgba(0,51,141,.18));} /* subtle lift so the dial reads as a physical dimensional dial, not a flat SVG */
+
+  .changelog{
+    background:rgba(255,255,255,.72);
+    backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);
+    border-radius:16px; border:1px solid rgba(255,255,255,.6); padding:4px 0;
+    box-shadow:
+      0 1px 1px rgba(20,30,60,.04),
+      0 10px 24px -8px rgba(20,30,60,.12),
+      0 28px 56px -24px rgba(0,51,141,.18);
+  }
+  .changelog .entry{padding:16px 20px; border-bottom:1px solid var(--line);}
+  .changelog .entry:last-child{border-bottom:none;}
+  .changelog .entry .ver{font-weight:700; color:var(--ford-blue); font-size:13px; margin-right:8px;}
+  .changelog .entry .delta{font-size:12px; color:var(--ok); font-weight:600;}
+  .changelog .entry p{margin:6px 0 0; font-size:13px; color:#2a3645; line-height:1.5;}
+
+  /* ---------- Screen 3: Runbook (Pass 7 fix — real in-app page, not just a dead nav tab) ---------- */
+  .runbook-entry{padding:16px 20px; border-bottom:1px solid var(--line);}
+  .runbook-entry:last-child{border-bottom:none;}
+  .runbook-entry h4{margin:0 0 4px; font-size:14px;}
+  .runbook-entry p{margin:0; font-size:13px; color:#2a3645; line-height:1.5;}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">Invoice Exception Desk<small>Accounts Payable Automation · Portfolio Build</small></div>
+  <nav>
+    <button class="active" id="navQueue" onclick="showScreen('queue')">Exception Queue</button>
+    <button id="navScorecard" onclick="showScreen('scorecard')">Stakeholder Scorecard</button>
+    <button id="navRunbook" onclick="showScreen('runbook')">Runbook</button>
+  </nav>
+</header>
+
+<!-- SCREEN 1 -->
+<div class="screen" id="screenQueue">
+  <h2>Screen 1 — Accountant Exception Queue</h2>
+  <p class="hint">Click any row (or Tab + Enter) to see that case's objection-handling state in the detail panel. Covers all 6 planted exception types plus every resolution outcome.</p>
+  <div class="toolbar"><button class="toggle-btn" onclick="toggleEmpty()" id="emptyBtn">Preview: all-clear (empty queue) state</button></div>
+
+  <div class="queue-layout">
+    <div class="panel">
+      <table>
+        <thead>
+          <tr><th>Vendor</th><th>Invoice #</th><th>Amount</th><th>Status</th></tr>
+        </thead>
+        <tbody id="queueBody">
+          <tr data-case="clean" tabindex="0" role="button" aria-label="Anand Steel Traders, INV-2219, clean, auto-passed"><td>Anand Steel Traders</td><td class="mono">INV-2219</td><td class="amount mono">₹1,24,500</td><td><span class="chip clean">Clean — auto-passed</span></td></tr>
+          <tr data-case="price" class="selected" tabindex="0" role="button" aria-label="Kaveri Auto Components, INV-2231, price mismatch"><td>Kaveri Auto Components</td><td class="mono">INV-2231</td><td class="amount mono">₹88,200</td><td><span class="chip price">Price mismatch</span></td></tr>
+          <tr data-case="qty" tabindex="0" role="button" aria-label="Global Tooling Co, INV-2244, quantity mismatch"><td>Global Tooling Co.</td><td class="mono">INV-2244</td><td class="amount mono">₹3,41,900</td><td><span class="chip qty">Quantity mismatch</span></td></tr>
+          <tr data-case="dup" tabindex="0" role="button" aria-label="Suresh Fasteners Pvt Ltd, INV-2231, duplicate invoice"><td>Suresh Fasteners Pvt Ltd</td><td class="mono">INV-2231</td><td class="amount mono">₹22,400</td><td><span class="chip dup">Duplicate invoice</span></td></tr>
+          <tr data-case="po" tabindex="0" role="button" aria-label="Veda Logistics, INV-2256, missing PO"><td>Veda Logistics</td><td class="mono">INV-2256</td><td class="amount mono">₹56,000</td><td><span class="chip po">Missing PO</span></td></tr>
+          <tr data-case="tax" tabindex="0" role="button" aria-label="Shree Metal Works, INV-2261, GST mismatch"><td>Shree Metal Works</td><td class="mono">INV-2261</td><td class="amount mono">₹1,02,300</td><td><span class="chip tax">GST mismatch</span></td></tr>
+          <tr data-case="scan" tabindex="0" role="button" aria-label="Nanda Packaging, INV-2278, unreadable scan"><td>Nanda Packaging</td><td class="mono">INV-2278</td><td class="amount mono">₹14,750</td><td><span class="chip scan">Unreadable scan</span></td></tr>
+          <tr data-case="approved" tabindex="0" role="button" aria-label="Bharat Hardware Co, INV-2190, resolved approved"><td>Bharat Hardware Co.</td><td class="mono">INV-2190</td><td class="amount mono">₹48,900</td><td><span class="chip approved">Resolved · Approved</span></td></tr>
+          <tr data-case="rejected" tabindex="0" role="button" aria-label="Chola Engineering, INV-2172, resolved rejected"><td>Chola Engineering</td><td class="mono">INV-2172</td><td class="amount mono">₹31,200</td><td><span class="chip rejected">Resolved · Rejected</span></td></tr>
+          <tr data-case="pending" tabindex="0" role="button" aria-label="Deccan Plastics, INV-2298, pending clarification"><td>Deccan Plastics</td><td class="mono">INV-2298</td><td class="amount mono">₹19,650</td><td><span class="chip pending">Pending clarification</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="panel detail" id="detailPanel"><!-- filled by JS on load --></div>
+  </div>
+</div>
+
+<!-- SCREEN 2 -->
+<div class="screen" id="screenScorecard" style="display:none;">
+  <h2>Screen 2 — Stakeholder Scorecard</h2>
+
+  <svg width="0" height="0" style="position:absolute;">
+    <defs>
+      <!-- shared bezel gradient: simulates a physical dial face catching light, not a flat arc -->
+      <radialGradient id="bezel" cx="35%" cy="30%" r="75%">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="55%" stop-color="#eef2f8"/>
+        <stop offset="100%" stop-color="#dbe2ee"/>
+      </radialGradient>
+    </defs>
+  </svg>
+  <div class="score-grid">
+    <div class="score-card primary">
+      <svg class="gauge" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="46" fill="url(#bezel)"/>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="#e1e6ec" stroke-width="10"/>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="#00338d" stroke-width="10"
+          stroke-dasharray="264" stroke-dashoffset="26" stroke-linecap="round" transform="rotate(-90 50 50)"/>
+      </svg>
+      <div class="figure mono">90%</div>
+      <div class="label">Straight-through rate</div>
+    </div>
+    <div class="score-card">
+      <svg class="gauge" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="46" fill="url(#bezel)"/>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="#e1e6ec" stroke-width="10"/>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="#0062cc" stroke-width="10"
+          stroke-dasharray="264" stroke-dashoffset="34" stroke-linecap="round" transform="rotate(-90 50 50)"/>
+      </svg>
+      <div class="figure mono">87%</div>
+      <div class="label">Extraction accuracy</div>
+    </div>
+    <div class="score-card">
+      <svg class="gauge" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="46" fill="url(#bezel)"/>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="#e1e6ec" stroke-width="10"/>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="#1c7a4b" stroke-width="10"
+          stroke-dasharray="264" stroke-dashoffset="18" stroke-linecap="round" transform="rotate(-90 50 50)"/>
+      </svg>
+      <div class="figure mono">93%</div>
+      <div class="label">Explanation quality</div>
+    </div>
+  </div>
+  <p class="hint">Figures shown are wireframe placeholders — the real page renders eval_prompts.py's actual scorecard output, not these numbers.</p>
+
+  <div class="changelog">
+    <div class="entry">
+      <span class="ver">Prompt v3</span><span class="delta">+6 pts explanation quality</span>
+      <p>Added explicit line-reference citation requirement after v2 reviewer rejections showed exception notes lacked a traceable source line.</p>
+    </div>
+    <div class="entry">
+      <span class="ver">Prompt v2</span><span class="delta">+11 pts extraction accuracy</span>
+      <p>Switched GST field extraction to a two-pass check after v1 confused CGST+SGST totals with a single IGST line on 3 golden-set invoices.</p>
+    </div>
+    <div class="entry">
+      <span class="ver">Prompt v1</span><span class="delta">baseline</span>
+      <p>Initial pydantic-schema extraction prompt, run against the full golden set of 15 invoices.</p>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN 3: Runbook -->
+<div class="screen" id="screenRunbook" style="display:none;">
+  <h2>Screen 3 — Runbook</h2>
+  <p class="hint">A real in-app page (not just a repo file) — decided in design review so the nav tab actually goes somewhere.</p>
+  <div class="panel">
+    <div class="runbook-entry"><h4>Unreadable scan</h4><p>Extraction confidence below 0.5 (Docling OCR confidence) routes to manual entry. Fix: request a clearer scan, or enter fields by hand.</p></div>
+    <div class="runbook-entry"><h4>Missing PO</h4><p>Invoice cites a PO number not found in the PO feed. Fix: confirm with procurement whether a PO exists outside the system, or reject.</p></div>
+    <div class="runbook-entry"><h4>Explainer failure</h4><p>If the LLM explanation call fails, the invoice still shows with a fallback "automated explanation unavailable" message — never a blank panel or crash.</p></div>
+  </div>
+</div>
+
+<script>
+// Every detail-panel state an accountant can land on: the 6 planted exception
+// types, the clean/auto-pass state, and the three objection-resolution outcomes
+// (approved, rejected, pending clarification). Plain data + template strings —
+// no framework, this is a wireframe, not the real app.
+const cases = {
+  clean: {
+    title: "Anand Steel Traders — INV-2219",
+    sub: "Clean · matched within tolerance on all fields",
+    body: `
+      <div class="compare">
+        <div><div class="label">Invoice</div>280 units @ ₹444.64 = <span class="ok-val mono">₹1,24,500</span></div>
+        <div><div class="label">PO-4402 / GRN-9021</div>280 units @ ₹444.64 = <span class="ok-val mono">₹1,24,500</span></div>
+      </div>
+      <div class="note">Quantity, unit price, and GST all match the PO and goods receipt within tolerance. No accountant action required — this invoice auto-passed straight through.
+        <span class="src mono">Source: PO-4402 line 1 · GRN-9021 line 1 · invoice INV-2219 line 1</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approve",disabled:true},{cls:"reject",label:"Reject",disabled:true},{cls:"comment",label:"Comment",disabled:true}],
+    audit: [["Three-way match passed automatically","08:41"],["No human review needed","—"]]
+  },
+  price: {
+    title: "Kaveri Auto Components — INV-2231",
+    sub: "Price mismatch · confidence 91% on unit price field",
+    body: `
+      <div class="compare">
+        <div><div class="label">Invoice</div>500 units @ <span class="bad-val mono">₹176.40</span></div>
+        <div><div class="label">Purchase Order</div>500 units @ ₹168.00</div>
+      </div>
+      <div class="note">Invoice bills 500 units of part #AX-2210 at ₹176.40/unit, but PO-4471 locks the unit price at ₹168.00 — a 5.0% overcharge, above the 2% tolerance. Suggested action: request a corrected invoice or apply a ₹4,200 deduction on payment.
+        <span class="src mono">Source: PO-4471 line 3 · GRN-9087 line 2 · invoice INV-2231 line 1</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approve override"},{cls:"reject",label:"Reject"},{cls:"comment",label:"Comment"}],
+    audit: [["Flagged by three-way match","09:12"],["Exception note generated (prompt v3)","09:12"],["Awaiting accountant decision","—"]]
+  },
+  qty: {
+    title: "Global Tooling Co. — INV-2244",
+    sub: "Quantity mismatch · confidence 95% on quantity field",
+    body: `
+      <div class="compare">
+        <div><div class="label">Invoice bills</div><span class="bad-val mono">120 units</span></div>
+        <div><div class="label">Goods receipt shows</div>100 units received</div>
+      </div>
+      <div class="note">Invoice bills for 120 units of part #TL-880, but GRN-9104 confirms only 100 units were actually received — a 20-unit over-bill (₹56,980 at contract price). Suggested action: hold payment on the excess 20 units pending vendor confirmation of a partial shipment.
+        <span class="src mono">Source: PO-4390 line 2 · GRN-9104 line 1 · invoice INV-2244 line 2</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approve override"},{cls:"reject",label:"Reject"},{cls:"comment",label:"Comment"}],
+    audit: [["Flagged by three-way match","10:03"],["Exception note generated (prompt v3)","10:03"],["Awaiting accountant decision","—"]]
+  },
+  dup: {
+    title: "Suresh Fasteners Pvt Ltd — INV-2231",
+    sub: "Duplicate invoice · same invoice number already posted",
+    body: `
+      <div class="compare">
+        <div><div class="label">This submission</div>INV-2231 · ₹22,400 · received today</div>
+        <div><div class="label">Already posted</div>INV-2231 · ₹22,400 · posted 11 days ago</div>
+      </div>
+      <div class="note">An invoice with this exact number and amount from this vendor was already matched and paid on record 11 days ago. This is almost certainly a re-submission. Suggested action: reject and notify the vendor their invoice was already settled.
+        <span class="src mono">Source: payment ledger entry #PL-5521 · invoice INV-2231 (duplicate)</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approve anyway"},{cls:"reject",label:"Reject as duplicate"},{cls:"comment",label:"Comment"}],
+    audit: [["Flagged as duplicate by invoice-number check","11:20"],["Exception note generated (prompt v3)","11:20"],["Awaiting accountant decision","—"]]
+  },
+  po: {
+    title: "Veda Logistics — INV-2256",
+    sub: "Missing PO · no purchase order found for this vendor/invoice",
+    body: `
+      <div class="compare">
+        <div><div class="label">Invoice references</div><span class="bad-val mono">PO-4499 (not found)</span></div>
+        <div><div class="label">System has</div>No matching PO on file</div>
+      </div>
+      <div class="note">Invoice cites PO-4499, but no purchase order with that number exists in the PO feed for this vendor. Cannot three-way match without a PO. Suggested action: escalate to procurement to confirm whether a PO was raised outside the system, or reject pending one.
+        <span class="src mono">Source: PO feed (searched vendor "Veda Logistics", 0 results) · invoice INV-2256 header</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approve once PO found"},{cls:"reject",label:"Reject"},{cls:"comment",label:"Comment"}],
+    audit: [["Three-way match failed: no PO found","13:47"],["Exception note generated (prompt v3)","13:47"],["Awaiting accountant decision","—"]]
+  },
+  tax: {
+    title: "Shree Metal Works — INV-2261",
+    sub: "GST mismatch · confidence 88% on tax field",
+    body: `
+      <div class="compare">
+        <div><div class="label">Invoice charges</div><span class="bad-val mono">12% GST</span></div>
+        <div><div class="label">PO / contract rate</div>18% GST</div>
+      </div>
+      <div class="note">Invoice applies 12% GST on a line item contracted at 18% GST under PO-4512 — a ₹6,138 tax shortfall if paid as billed. Suggested action: request a corrected tax invoice before payment; incorrect GST filing is a compliance risk, not just a pricing one.
+        <span class="src mono">Source: PO-4512 line 4 (tax schedule) · invoice INV-2261 line 3</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approve override"},{cls:"reject",label:"Reject"},{cls:"comment",label:"Comment"}],
+    audit: [["Flagged by three-way match (tax check)","14:02"],["Exception note generated (prompt v3)","14:02"],["Awaiting accountant decision","—"]]
+  },
+  scan: {
+    title: "Nanda Packaging — INV-2278",
+    sub: "Unreadable scan · extraction confidence below threshold on most fields",
+    body: `
+      <div class="manual-note">This scan is too degraded for the extraction model to trust its own reading. Rather than guessing, every field below is flagged for manual entry — this is the graceful-degradation path, not a silent low-confidence guess.</div>
+      <div class="conf-field"><span>Vendor name</span><div class="conf-bar"><span style="width:40%;background:#b02a2a"></span></div></div>
+      <div class="conf-field"><span>Invoice amount</span><div class="conf-bar"><span style="width:28%;background:#b02a2a"></span></div></div>
+      <div class="conf-field"><span>Invoice date</span><div class="conf-bar"><span style="width:35%;background:#b02a2a"></span></div></div>
+      <div class="conf-field"><span>PO reference</span><div class="conf-bar"><span style="width:15%;background:#b02a2a"></span></div></div>
+      <div class="note" style="margin-top:12px;">Suggested action: request a re-scan from the vendor, or route to manual data entry. Do not auto-pass or auto-reject — this case needs a human to actually read the document.
+        <span class="src mono">Source: scanned PDF INV-2278.pdf, page 1 (Docling OCR confidence 0.22 avg)</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approve",disabled:true},{cls:"reject",label:"Reject — request re-scan"},{cls:"comment",label:"Enter manually"}],
+    audit: [["OCR/vision extraction below confidence threshold","15:18"],["Routed to manual-entry queue","15:18"],["Awaiting accountant action","—"]]
+  },
+  approved: {
+    title: "Bharat Hardware Co. — INV-2190",
+    sub: "Resolved · Approved override on a price mismatch",
+    body: `
+      <div class="compare">
+        <div><div class="label">Invoice</div>₹48,900 (originally flagged: 3.1% over PO rate)</div>
+        <div><div class="label">Decision</div><span class="ok-val">Approved with override</span></div>
+      </div>
+      <div class="note">Accountant approved payment as billed — vendor confirmed a documented price increase effective this quarter, outside the system's tolerance window. Decision and reasoning are logged for audit.
+        <span class="src mono">Approved by: A. Narayanan · 2026-12-15 16:04</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approved",disabled:true},{cls:"reject",label:"Reject",disabled:true},{cls:"comment",label:"Comment",disabled:true}],
+    audit: [["Flagged by three-way match","2026-12-15 10:02"],["Exception note generated","2026-12-15 10:02"],["Approved with override — reason logged","2026-12-15 16:04"]]
+  },
+  rejected: {
+    title: "Chola Engineering — INV-2172",
+    sub: "Resolved · Rejected as duplicate",
+    body: `
+      <div class="compare">
+        <div><div class="label">This submission</div>INV-2172 · ₹31,200</div>
+        <div><div class="label">Decision</div><span class="bad-val">Rejected — already paid</span></div>
+      </div>
+      <div class="note">Confirmed duplicate of an invoice paid three weeks prior. Vendor notified; invoice rejected and excluded from the payment run.
+        <span class="src mono">Rejected by: A. Narayanan · 2026-12-10 11:30</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approve",disabled:true},{cls:"reject",label:"Rejected",disabled:true},{cls:"comment",label:"Comment",disabled:true}],
+    audit: [["Flagged as duplicate","2026-12-10 09:55"],["Exception note generated","2026-12-10 09:55"],["Rejected — vendor notified","2026-12-10 11:30"]]
+  },
+  pending: {
+    title: "Deccan Plastics — INV-2298",
+    sub: "Pending clarification · awaiting vendor response",
+    body: `
+      <div class="compare">
+        <div><div class="label">Invoice</div>₹19,650 · quantity mismatch, 8 units over GRN</div>
+        <div><div class="label">Status</div><span style="color:#3a4a8a;font-weight:600;">Comment sent — awaiting reply</span></div>
+      </div>
+      <div class="note">Accountant left a comment requesting the vendor confirm whether a partial shipment is still outstanding before this is approved or rejected. Not yet resolved.
+        <span class="src mono">Comment by: R. Fernandes · "Please confirm remaining 8 units before we process this." · 2026-12-19 09:40</span>
+      </div>`,
+    actions: [{cls:"approve",label:"Approve"},{cls:"reject",label:"Reject"},{cls:"comment",label:"Comment sent",disabled:true}],
+    audit: [["Flagged by three-way match","2026-12-18 14:20"],["Exception note generated","2026-12-18 14:20"],["Comment sent to vendor, awaiting reply","2026-12-19 09:40"]]
+  }
+};
+
+function renderActions(actions){
+  return actions.map(a => `<button class="btn ${a.cls}" data-act="${a.cls}" ${a.disabled ? 'disabled' : ''} onclick="handleAction(this)">${a.label}</button>`).join("");
+}
+
+function renderDetail(key){
+  const c = cases[key];
+  const auditHtml = c.audit.map(a => `<div class="audit-item"><span>${a[0]}</span><span>${a[1]}</span></div>`).join("");
+  document.getElementById('detailPanel').innerHTML = `
+    <h3>${c.title}</h3>
+    <div class="sub">${c.sub}</div>
+    ${c.body}
+    <div class="actions">${renderActions(c.actions)}</div>
+    <div class="audit"><div class="label">Audit trail</div>${auditHtml}</div>
+  `;
+}
+
+// Pass 2 fix: loading state. Click -> disable + "Saving..." -> after a short
+// delay, settle into the resolved label. Demonstrates the spec, not real I/O.
+function handleAction(btn){
+  if (btn.disabled) return;
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Saving...";
+  setTimeout(() => {
+    btn.textContent = original.replace(/^Approve.*|^Reject.*/, m => m) ; // keep label, just re-enable visual state
+    btn.textContent = original;
+  }, 600);
+}
+
+function select(row, key){
+  document.querySelectorAll('#queueBody tr').forEach(r => r.classList.remove('selected'));
+  row.classList.add('selected');
+  renderDetail(key);
+}
+
+// Keyboard operability: every row is tabindex=0 + role=button; Enter/Space activates it, matching native button semantics.
+document.querySelectorAll('#queueBody tr').forEach(row => {
+  row.addEventListener('click', () => select(row, row.dataset.case));
+  row.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(row, row.dataset.case); }
+  });
+});
+
+let emptyShown = false;
+function toggleEmpty(){
+  emptyShown = !emptyShown;
+  const body = document.getElementById('queueBody');
+  const panel = document.getElementById('detailPanel');
+  const btn = document.getElementById('emptyBtn');
+  if (emptyShown){
+    body.style.display = 'none';
+    panel.innerHTML = `<div class="empty-state">
+      <svg class="check" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <circle cx="24" cy="24" r="22" stroke="#1c7a4b" stroke-width="3"/>
+        <path d="M14 25l7 7 13-15" stroke="#1c7a4b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <h3>All caught up</h3><p>No exceptions waiting on review. Every invoice this run either auto-passed or has already been resolved.</p></div>`;
+    btn.textContent = 'Back to queue';
+  } else {
+    body.style.display = '';
+    btn.textContent = 'Preview: all-clear (empty queue) state';
+    renderDetail('price');
+    document.querySelector('[data-case="price"]').classList.add('selected');
+  }
+}
+
+function showScreen(which){
+  ['queue','scorecard','runbook'].forEach(s => {
+    document.getElementById('screen' + s[0].toUpperCase() + s.slice(1)).style.display = (s === which) ? '' : 'none';
+    document.getElementById('nav' + s[0].toUpperCase() + s.slice(1)).classList.toggle('active', s === which);
+  });
+}
+
+renderDetail('price'); // initial state on load
+</script>
+
+</body>
+</html>

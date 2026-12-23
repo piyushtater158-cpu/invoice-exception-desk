@@ -1,0 +1,18 @@
+# Keeps `gcloud run deploy --source .` from uploading local-only weight,
+# venv, and tooling state to Cloud Build. Kept in sync with .dockerignore --
+# both exclude the same build-irrelevant paths, for the same reason.
+.git/
+.venv/
+models/
+.data/
+.pytest_cache/
+__pycache__/
+tests/__pycache__/
+*.pyc
+*.egg-info/
+eval_results/
+.env
+.gstack/
+.claude/
+designs/
+tests/

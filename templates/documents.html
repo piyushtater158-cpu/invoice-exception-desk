@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Document Ingestion &mdash; Invoice Exception Desk{% endblock %}
+{% block content %}
+<div class="screen">
+  <h2>Document Ingestion</h2>
+  <p class="hint">Submit a real purchase order, goods receipt, or invoice (PDF, DOCX, image &mdash; <code>docling_adapter.py</code>
+    runs real Docling conversion, not simulated text) and it goes through the same extract &rarr; confidence &rarr;
+    route pipeline as everything else in this app (<code>document_ingestion.py</code>). A <strong>ready</strong>
+    result is merged into the live PO/GRN feed (or the real invoice queue) so future matching sees it for real. A
+    low-confidence <strong>unverified</strong> result is shown but never merged. No cross-session persistence &mdash;
+    merged state lives only for this server run.</p>
+
+  {% if mode == "fixture" %}
+  <div class="manual-note" style="margin-bottom:12px;">Fixture mode only recognizes the golden-set's pre-registered
+    prompts, so a genuinely new submission here will always come back <strong>unverified</strong> &mdash; submitting
+    a real document is a live/local-mode feature.</div>
+  {% endif %}
+
+  <div class="panel detail" style="margin-bottom:16px;">
+    <form method="post" action="/documents/submit" enctype="multipart/form-data" class="actions">
+      <select name="doc_type" required>
+        {% for dt in doc_types %}
+        <option value="{{ dt }}">{{ dt | upper }}</option>
+        {% endfor %}
+      </select>
+      <input type="file" name="file" required>
+      <button class="btn approve" type="submit">Submit for ingestion</button>
+    </form>
+  </div>
+
+  {% if submit_error %}
+  <div class="panel detail" style="margin-bottom:16px;">
+    <div class="manual-note">{{ submit_error }}</div>
+  </div>
+  {% endif %}
+
+  {% if submit_result %}
+  <div class="panel detail" style="margin-bottom:16px;">
+    <strong>Your submission &mdash; {{ submit_result.doc_type | upper }} ({{ submit_result.submitted_filename }})</strong>
+    <span class="chip {{ 'clean' if submit_result.status == 'ready' else 'manual_entry' }}">{{ submit_result.status | title }}{% if submit_result.reason %} &middot; {{ submit_result.reason.replace('_', ' ') }}{% endif %}</span>
+    <div class="note">{{ submit_result.detail if submit_result.merged else "Not merged into live state &mdash; confidence was too low to trust automatically." }}</div>
+    {% if submit_result.fields %}
+    <table style="margin:8px 0 6px;">
+      <tbody>
+        {% for field, value in submit_result.fields.items() %}
+        <tr><td>{{ field.replace('_', ' ') | title }}</td><td class="mono">{{ value }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <h3>Sample documents</h3>
+  <p class="hint">Four fixed samples (clean + garbled, one of each type) run through the same real pipeline at
+    every startup, so the routing behavior is always visible even before you submit anything.</p>
+  <div class="panel detail">
+    {% for rec in records %}
+    <div class="note" style="margin-bottom:12px;">
+      <strong>{{ rec.doc_type | upper }} &mdash; {{ rec.id }}</strong>
+      <span class="chip {{ 'clean' if rec.status == 'ready' else 'manual_entry' }}">{{ rec.status | title }}{% if rec.reason %} &middot; {{ rec.reason.replace('_', ' ') }}{% endif %}</span>
+
+      {% if rec.fields %}
+      <table style="margin:8px 0 6px;">
+        <tbody>
+          {% for field, value in rec.fields.items() %}
+          <tr><td>{{ field.replace('_', ' ') | title }}</td><td class="mono">{{ value }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="manual-note">No fields parsed &mdash; the ingestion call itself failed.</div>
+      {% endif %}
+
+      {% for field, score in rec.confidence.items() %}
+      <div class="conf-field">
+        <span>{{ field.replace('_', ' ') | title }}</span>
+        <div class="conf-bar"><span style="width:{{ (score * 100) | round | int }}%;background:{{ '#1c7a4b' if score >= 0.5 else '#b02a2a' }}"></span></div>
+      </div>
+      {% endfor %}
+    </div>
+    {% if not loop.last %}<hr style="border:none; border-top:1px solid var(--line); margin:12px 0;">{% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

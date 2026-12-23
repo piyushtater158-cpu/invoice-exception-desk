@@ -1,0 +1,32 @@
+[project]
+name = "invoice-exception-desk"
+version = "0.1.0"
+description = "AP invoice three-way match exception demo (Ford GBS portfolio project)"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6",
+    "httpx>=0.27",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "docling>=2.100",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+npu = [
+    "openvino>=2026.5",
+    "openvino-genai>=2026.5",
+]
+
+[tool.setuptools]
+# flat-layout project: top-level .py files are modules, not a package; data/
+# and designs/ are fixtures and design artifacts, not Python packages.
+py-modules = ["golden_set", "eval_prompts", "llm_client", "extraction", "storage", "match", "explainer", "prompt_loader", "pipeline", "app", "env_loader", "json_response", "eval_local", "document_ingestion", "ingestion_demo", "docling_adapter", "document_types"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

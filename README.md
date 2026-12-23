@@ -1,0 +1,273 @@
+# Invoice Exception Desk
+
+An accounts-payable three-way-match tool: an LLM extracts structured fields
+from an invoice, deterministic code matches them against the purchase order
+and goods receipt, and a human reviews whatever doesn't match. Built as a
+portfolio project for a Ford Business Solutions GBS Accounting Skill Team
+application (Job ID 75548) — not an official Ford product, no Ford branding
+anywhere in the app.
+
+## Why this split (LLM extracts, code decides)
+
+The model never decides whether an invoice is clean or flagged — `match.py`'s
+fixed-priority rules do that deterministically (duplicate → missing PO →
+price → quantity → tax). The LLM's only job is turning raw invoice text into
+the 7 structured fields in `extraction.py`'s `InvoiceFields` schema. This
+keeps the audit trail explainable: every flag traces to a specific rule and
+a specific tolerance, never to "the model felt confident."
+
+## Running it
+
+Needs Python 3.11+. From the project root:
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate      # Windows Git Bash; use .venv\Scripts\activate.bat on cmd
+pip install -e ".[dev]"
+```
+
+The app refuses to start with neither a real model path nor an explicit offline
+opt-in — it will never silently fake an LLM response. Pick one:
+
+```bash
+# Option A: local mode, Ollama on this machine (no cloud key)
+# Ollama must already be serving on 127.0.0.1:11434
+# GPU acceleration is optional, not required — Ollama runs these models fine
+# on CPU-only machines too (e.g. Render), just slower. On a machine with an
+# Intel Arc iGPU, enable it once (Ollama skips iGPUs by default):
+#   [Environment]::SetEnvironmentVariable("OLLAMA_IGPU_ENABLE","1","User")
+#   [Environment]::SetEnvironmentVariable("OLLAMA_VULKAN","1","User")
+# then quit and restart Ollama. `ollama ps` shows the real result either way
+# (e.g. "100% GPU" or "100% CPU") -- eval_local.py's report now records which
+# one actually ran instead of assuming.
+ollama pull qwen3.5:0.8b
+ollama pull qwen3.5:2b
+ollama pull qwen2.5:1.5b
+ollama pull phi4-mini
+ollama pull qwen3.5:4b
+ollama pull hf.co/heartandkarma/invoice-receipt-bank-statement-0.5b-GGUF:Q4_K_M
+ollama pull hf.co/numind/NuExtract-2.0-2B-GGUF
+ollama pull numind/nuextract3:q4_k_m
+export LLM_PROVIDER=ollama
+export LOCAL_MODEL="phi4-mini"   # verified on this machine's Arc iGPU: 100% GPU,
+                                  # p50 4.91s, passes every sweep bar (eval_results/
+                                  # 20261223-143346.md). qwen2.5:1.5b is a smaller,
+                                  # faster alternative from the same sweep if you'd
+                                  # rather trade a bit of headroom for less download.
+                                  # Both run unmodified on CPU-only machines too.
+uvicorn app:app --reload
+
+# Option A2: local NPU mode, Intel AI Boost via OpenVINO
+# Needs an OpenVINO IR directory whose INT4 layout the NPU compiler accepts
+# (symmetric INT4, not the official Qwen3.5 NF4/ASYM exports on this NPU 3720).
+pip install -e ".[npu]"
+export LLM_PROVIDER=openvino
+export LOCAL_DEVICE=NPU
+export LOCAL_MODEL="models/openvino/Qwen2.5-Coder-1.5B-Instruct-int4-cw-ov"   # smallest overall passer, runs on Intel AI Boost
+uvicorn app:app --reload
+
+# Option B: live mode, real OpenRouter calls
+export LLM_PROVIDER=openrouter
+export OPENROUTER_API_KEY="sk-or-..."
+export EVAL_MODEL="openai/gpt-4o-mini"   # optional, this is the default
+uvicorn app:app --reload
+
+# Option C: fixture mode, fully offline, runs the real extract -> match ->
+# explain pipeline against golden-set ground truth (never silently substituted
+# for a live run — the UI always shows a "Fixture mode" banner when active)
+export LLM_PROVIDER=fixture
+# or: export DEMO_FIXTURE_MODE=1
+uvicorn app:app --reload
+```
+
+`LLM_PROVIDER=ollama` wins even if an OpenRouter key is also present. A `.env`
+file is loaded at startup for missing keys only; `open_router_api_key` is
+accepted as an alias for `OPENROUTER_API_KEY`.
+
+Then open `http://127.0.0.1:8000/queue`.
+
+## Local model evals
+
+Scoring stays in `eval_prompts.py` (per-field rupee/quantity/tax tolerances).
+The sweep CLI reuses those scorers, freezes the judge on `qwen3.5:4b`, and
+picks the smallest download that meets the bars:
+
+```bash
+python eval_local.py --pull
+python eval_local.py --include-npu
+```
+
+`--include-npu` scores OpenVINO IR models on Intel AI Boost. Ollama cannot
+target that NPU; it can use the Arc 130T iGPU after `OLLAMA_IGPU_ENABLE=1`.
+
+That writes `eval_results/<timestamp>.json` and a markdown table. Bars on the
+14 readable golden cases: 100% JSON parse, mean extraction >= 0.95, match
+status 14/14, explanation quality >= 0.75, and every flagged note must repeat
+the match-detail figures. `eval_hard_cases.json` is a harder wording slice
+scored in the same run; 15/15 on the labeled golden text is not a production
+invoice-accuracy claim.
+
+If no single model passes every role, the CLI can recommend a split
+extractor/explainer pair. If nothing passes, it reports the miss and does not
+silently default to the tiniest model.
+
+## Testing
+
+```bash
+pytest
+```
+
+184 tests, TDD throughout (red confirmed before every implementation). One
+test is skipped unless `OPENROUTER_API_KEY` is set — it's a real network call
+against OpenRouter, written honestly as a skip rather than mocked to look
+like it passed:
+
+```bash
+export OPENROUTER_API_KEY="sk-or-..."
+pytest tests/test_llm_client.py -k real_call -v
+```
+
+## Architecture
+
+```
+golden_cases.json  ->  extraction.py  ->  match.py  ->  explainer.py  ->  pipeline.py
+(15 test invoices)     (LLM extracts      (code decides   (LLM writes      (orchestrates
+                         7 fields,          clean/flagged,  a plain-        all of the above,
+                         Docling-style       never the       English note    stores results via
+                         confidence          model)          on a flag)      storage.py)
+                         routing)
+                                                                                   |
+                                                                                   v
+                                                                              storage.py
+                                                                          (sole owner of
+                                                                       .data/invoices.json,
+                                                                       .data/audit_log.json)
+                                                                                   |
+                                                                                   v
+                                                                                app.py
+                                                                       (FastAPI review UI:
+                                                                        /queue, /invoice/{id},
+                                                                        /scorecard, /runbook)
+```
+
+Single-source-of-truth schema (never hand-copied): `InvoiceFields` in
+`extraction.py` and `ExceptionType`/`PurchaseOrder`/`GoodsReceipt` in
+`match.py` are each defined exactly once; every other module imports them.
+Regression tests (`ast`-based structural checks, `ALL_FIELDS == set(...)`)
+catch any future silent re-divergence.
+
+`document_ingestion.py` holds the shared extract→confidence→route pipeline
+(`ingest_fields`/`ingest_with_routing`), generic over any pydantic schema and
+system prompt. `extraction.py` is a thin wrapper over it for invoices;
+`PurchaseOrder`/`GoodsReceipt` (`match.py`) carry the same confidence shape so
+a low-confidence PO or GRN flags `po_unverified`/`grn_unverified` in
+`three_way_match` instead of being silently compared against — one shared
+implementation instead of three near-duplicates.
+
+See `STATE_MACHINES.md` for the 4 implicit state machines this system
+actually runs (invoice lifecycle, extraction confidence routing, the
+review-action button, and the sequential audit-log append invariant) —
+written before implementation so the code was built to an explicit spec.
+
+## Prompt iteration
+
+`prompts/explainer_v1.md` and `prompts/judge_v1.md` are still at v1. Per a
+design-review decision (D6), prompt iteration only happens against **real**
+rejections or defects, never synthetic or self-graded ones. A real review pass
+has been conducted on the explainer (live mode, real model output): the
+reviewer checked the match notes and AI explanations and found no defects —
+`explainer_v1.md` needed no changes. That verdict is logged in
+`prompts/CHANGELOG.md`, and is corroborated by an automated LLM-judge pass
+(`eval_prompts.judge_explanation_quality`, run during live-mode startup)
+scoring 100% on the 4-criteria rubric, now checked against the literal source
+citation each explanation must contain (not just "sounds concrete enough").
+
+`prompts/extraction_v1.md` has a real v2. Probing v1 against
+`eval_hard_cases.json`'s harder-wording slice (on `phi4-mini`, this machine's
+Arc iGPU) surfaced a genuine defect: an ambiguous "04-12-2026" date (no month
+name) was read as MM-DD instead of the DD-MM convention these invoices
+actually use, confirmed by calling the extractor directly on that exact case.
+`extraction_v2.md` fixes it with one added sentence; re-verified fixed, golden
+set unaffected (still 14/14). `extraction.py` now loads v2 as the live
+default. Full story in `prompts/CHANGELOG.md`.
+
+## Document intake
+
+`/documents` is a real intake system, not a replay of fixed samples. Submit a
+PDF, DOCX, or image (any type `docling` actually parses); `docling_adapter.py`
+runs real Docling conversion — verified by hand against both a real PDF
+(Docling's layout/OCR model, downloaded once from Hugging Face Hub and cached
+locally) and a real plain-text file. The converted text goes through
+`document_ingestion.py`'s shared pipeline via `document_types.py`'s registry
+(`doc_type -> schema, prompt, required_fields, merge_fn` — invoice/po/grn
+today, a 4th real type is a registry entry, not new route code).
+
+A **ready** result (confidence above threshold) really merges into live
+state: a PO/GRN updates `app.state.pos`/`grns` so future invoice matching
+sees it for real; an invoice runs the actual `three_way_match` and lands in
+the real queue. An **unverified** result is shown but never merged — same
+"never compare against an unverified number" principle as everywhere else in
+this app. This is a deliberate extension of the no-auth posture (D3): an
+unauthenticated, unlisted-URL app now has a write surface that can alter live
+match outcomes, accepted explicitly after the tradeoff was raised.
+
+Confidence for a real upload is a **heuristic** (how much readable text
+Docling actually recovered — longer output scores higher), not Docling's real
+per-field OCR confidence score. Labeled as such in the UI and here, not
+presented as more rigorous than it is; see Known Gaps.
+
+Fixture mode can only recognize the golden-set's pre-registered prompts, so a
+real submission there always comes back unverified — submitting a real
+document is a live/local-mode feature, and the `/documents` page says so.
+
+## Deployment (Render)
+
+`render.yaml` is ready to go — connect this repo in the Render dashboard
+("New +" → "Blueprint", pick this repo) and it picks up the config
+automatically: Python runtime, `pip install -r requirements.txt`,
+`uvicorn app:app --host 0.0.0.0 --port $PORT`.
+
+Deployed in **fixture mode** by default, not live mode — decided after a
+cold-start risk check: live-mode startup now runs real extraction +
+explainer + judge LLM calls against all 15 invoices (~110s+), and Render's
+free tier recycles idle instances, so a cold restart risks the platform
+killing the process as unresponsive before it binds a port. Fixture mode
+seeds in seconds and is honestly labeled in the UI. To run live mode instead,
+remove `DEMO_FIXTURE_MODE` from `render.yaml` and set `OPENROUTER_API_KEY` as
+a Render secret (Dashboard → Environment) — accepting the cold-start risk
+above.
+
+**New risk, not yet resolved:** `docling` pulls in `torch`/`transformers`/
+`accelerate` — a multi-GB install, likely over Render free tier's build-time
+and memory limits, and its OCR model downloads from Hugging Face Hub on first
+real use add more latency/memory pressure on top of that. Not tested against
+an actual Render build. Tracked in `TODOS.md` rather than silently assumed
+to work — the `/documents` submit feature may need to be gated off entirely
+for the Render deployment, separate from the existing fixture-mode decision.
+
+The connect-repo-and-deploy step itself, and recording the demo video (Next
+Steps #10), need a Render account and a screen recorder — both require the
+human on this project, not something done from here.
+
+## Known gaps (honest, not hidden)
+
+- `golden_cases.json`'s 15 seeded invoices still use simulated `raw_text`/
+  `simulated_confidence`, not real Docling parsing — only a genuinely
+  submitted document (`/documents`) goes through real Docling conversion.
+  The seeded golden set is intentionally left alone so the documented
+  "15 invoices" figure and existing test suite stay stable.
+- Real-upload confidence (`/documents/submit`) is a heuristic (how much text
+  Docling recovered), not Docling's real per-field OCR confidence score — see
+  "Document intake" above. The 15-invoice seed's `simulated_confidence`
+  remains a stand-in for the same reason it always was.
+- Extraction accuracy and explanation-quality scorecard figures are real in
+  local Ollama mode, local OpenVINO NPU mode, and OpenRouter live mode; fixture mode shows
+  "not computed"/"not yet computed," never a faked number — fixture mode
+  deliberately never runs the judge against a canned placeholder explanation.
+- A submitted PO/GRN/invoice that routes "ready" merges into live
+  in-memory state for the rest of this server run, same no-persistence
+  boundary as everything else — restarting the server resets it, same as the
+  rest of the app's state.
+- Not yet deployed to Render; no demo video recorded (Next Steps #10). Git
+  history exists locally (`git init`, one commit on `dev`) but hasn't been
+  pushed to a GitHub remote yet — also needs the user.
