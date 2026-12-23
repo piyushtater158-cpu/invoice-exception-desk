@@ -1,10 +1,13 @@
-# Explicit dependency manifest for Render's build detection (pyproject.toml is
-# the source of truth; this mirrors it with pinned-minimum versions actually
-# tested against in this build).
-pydantic>=2.6
-httpx>=0.27
-fastapi>=0.115
-uvicorn[standard]>=0.30
-jinja2>=3.1
-python-multipart>=0.0.9
-docling>=2.100
+# Pinned exact versions for the Cloud Run container build (Dockerfile) --
+# reproducibility matters here specifically because docling_adapter.py
+# depends on Docling's ConfidenceReport API (docling_adapter.py's module
+# docstring), which is version-specific; a loose range resolving to a
+# different docling minor version could silently change that shape.
+# pyproject.toml keeps loose ranges as the source of truth for local dev.
+pydantic==2.14.4
+httpx==0.29.0
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+jinja2==3.1.6
+python-multipart==0.0.37
+docling==2.159.1
