@@ -52,7 +52,7 @@ considered previously) is no longer needed: the snapshot makes it moot for
 the deployed instance, and local dev's `SEED_SOURCE=live` default (real,
 recomputed every startup) is unaffected either way.
 
-### Docling's install weight may break the build/runtime — addressed, pending the real deploy to confirm
+### Docling's install weight may break the build/runtime — resolved, confirmed by the real deploy
 
 Was: `docling` pulls in `torch`/`transformers`/`accelerate` (confirmed: a
 real multi-GB install) plus a real first-use model download from Hugging
@@ -67,6 +67,15 @@ first use rather than silently fetching from HF Hub). Chose option (1)
 from the original 3 — accept the risk and build it properly — over gating
 the feature off (2) or pre-warming the cache a different way (3), since the
 real upload path working in production was the explicit goal, not a
-fallback to avoid. **Not yet verified against a real Cloud Run build** —
-that happens next; this entry gets a final update with the measured image
-size and cold-start timing once the actual deploy runs, not before.
+fallback to avoid.
+
+**Confirmed by the real deploy, 2026-12-23**: the build succeeded on the
+first attempt — no Dockerfile or dependency fixes needed. Combined Artifact
+Registry repo size: ~2.6GB. Cold start to first byte: ~1.1s. A real uploaded
+PDF (`sample_purchase_order.pdf`) came back Ready at confidence 0.69; a
+plain `.txt` came back Unverified/confidence_unavailable; a sparse scan
+came back Unverified/low_confidence. Zero ERROR-severity logs. See
+README's Deployment section for the full measured results. One thing
+local testing didn't catch: the Cloud Run service's default compute
+service account needed Secret Manager access granted explicitly before
+the revision would start.

@@ -297,6 +297,36 @@ is snapshot-based — it would only bill idle CPU against the scale-to-zero
 choice). No `--min-instances=1` (the snapshot already makes a cold start
 cheap enough that paying to stay warm isn't needed).
 
+**Live:** https://invoice-exception-desk-uqsdbxdsmq-uc.a.run.app
+
+**Measured, not predicted** (2026-12-23, first real deploy):
+- First build (fresh Artifact Registry repo + pre-baking Docling's weights):
+  succeeded on the first attempt, no Dockerfile/dependency fixes needed. Combined
+  Artifact Registry repo size across both builds: ~2.6GB.
+- Cold start to first byte on `/queue` (fresh revision, nothing warm yet):
+  **~1.1s** — this is the number the snapshot-seeding fix (Next Steps risk,
+  TODOS.md) exists to produce; the old live-reseed path measured ~110s+.
+- First real upload (`/documents/submit`) after a cold start: **~55s** —
+  the one-time cost of lazily importing torch and loading Docling's
+  layout/OCR models into memory (`docling_adapter._get_converter()`'s
+  lazy-build, by design — see Phase 2's module docstring). Every upload
+  after that on the same warm instance: **~2-5s**. Worth knowing if a
+  reviewer's very first click happens to be an upload rather than the queue.
+- Verified against real files, not just unit tests: a real PDF
+  (`sample_purchase_order.pdf`) came back **Ready**, confidence low 0.69 /
+  mean 0.84, grade "fair"; a plain `.txt` file came back **Unverified ·
+  confidence unavailable** (the NaN-branch fix firing correctly — Docling's
+  SimplePipeline never scores non-PDF/image formats); a deliberately sparse
+  scan came back **Unverified · low confidence** (the minimum-recovered-text
+  floor correctly overriding Docling's otherwise-high OCR-clarity score).
+- Zero ERROR-severity log entries during or after these tests — no OOM, no
+  crash.
+- One real deploy-time fix needed beyond what local testing caught: the
+  Cloud Run service's default compute service account had no Secret
+  Manager access until granted explicitly
+  (`gcloud secrets add-iam-policy-binding ... --role=roles/secretmanager.secretAccessor`)
+  — not obvious from local runs, where the key just comes from `.env`.
+
 Recording the demo video (Next Steps #10) still needs a human with a screen
 recorder — not something done from here.
 
