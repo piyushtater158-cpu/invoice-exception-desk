@@ -12,7 +12,10 @@ ENV PYTHONUNBUFFERED=1 \
     OMP_NUM_THREADS=2 \
     MKL_NUM_THREADS=2 \
     SEED_SOURCE=snapshot \
-    INVOICE_EXCEPTION_DESK_SKIP_DOTENV=1
+    INVOICE_EXCEPTION_DESK_SKIP_DOTENV=1 \
+    LLM_PROVIDER=openvino \
+    LOCAL_DEVICE=CPU \
+    LOCAL_MODEL=/opt/models/phi4-mini-ov
 
 WORKDIR /app
 
@@ -42,6 +45,21 @@ RUN pip install --no-cache-dir \
 # this app actually needs was skipped here, Docling raises a clear error
 # naming the exact missing path at first use -- never a silent HF Hub fetch.
 RUN docling-tools models download -o /opt/docling-models layout tableformer rapidocr
+
+# Pre-bake the extraction model itself at build time -- same reasoning as
+# Docling's weights above, now for the LLM that reads the invoice/PO/GRN.
+# This is what makes LOCAL_MODEL (set above) resolvable with zero network
+# access at request time: a real /documents/submit upload is extracted
+# in-process by llm_client.OpenVINOClient, never routed to an external
+# model provider. OpenVINO/Phi-4-mini-instruct-int4-gq-ov is the official
+# HuggingFace-hosted INT4 (NNCF-compressed) OpenVINO IR export of
+# microsoft/Phi-4-mini-instruct (MIT-licensed base model); measured locally
+# against the golden set on CPU: 100% parse, 1.00 extraction, 14/14 match,
+# p50 4.98s (README's "Running it" section, eval_results/20261223-214501.md).
+# OpenVINOClient._load_pipeline() raises a clear error naming the missing
+# path if this bake is ever wrong -- never a silent HF Hub fetch, same
+# self-verifying property as Docling's weights.
+RUN python -c "from huggingface_hub import snapshot_download; snapshot_download('OpenVINO/Phi-4-mini-instruct-int4-gq-ov', local_dir='/opt/models/phi4-mini-ov')"
 
 COPY . .
 

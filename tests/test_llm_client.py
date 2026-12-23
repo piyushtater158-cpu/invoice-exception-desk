@@ -158,6 +158,20 @@ def test_openvino_client_sends_chat_and_json_schema():
     assert '"title": "InvoiceFields"' in pipeline.calls[0]["schema"]
 
 
+def test_openvino_client_device_cpu_passes_through_unchanged():
+    # The Cloud Run deploy's production default is device="CPU" (Dockerfile's
+    # LOCAL_DEVICE=CPU) -- never exercised anywhere before this (every prior
+    # test, and eval_local.py's --include-npu sweep, only ever used NPU/GPU).
+    # Confirms a lowercase "cpu" is uppercased and stored like any other
+    # device, and that complete() runs end to end for it with no NPU-only
+    # branch (_load_pipeline's MAX_PROMPT_LEN/FAST_COMPILE extras only apply
+    # when self.device == "NPU") getting in the way.
+    client = OpenVINOClient(model="unused", device="cpu", pipeline=_FakePipeline(), genai_module=_FakeGenAI)
+    assert client.device == "CPU"
+    result = client.complete(system="extract", user="invoice")
+    assert result == '{"vendor": "Acme"}'
+
+
 def test_openrouter_client_raises_llm_call_error_on_http_failure(monkeypatch):
     def fake_post(self, url, headers=None, json=None, timeout=None):
         request = httpx.Request("POST", url)

@@ -11,15 +11,18 @@ dependencies = [
     "jinja2>=3.1",
     "python-multipart>=0.0.9",
     "docling>=2.100",
+    # CPU-only local model serving (llm_client.OpenVINOClient) -- the
+    # deployed container's default production provider, not an optional
+    # NPU-only dev feature anymore. openvino's CPU plugin ships in the base
+    # package (no separate CPU/CUDA split the way torch has).
+    "openvino>=2026.5",
+    "openvino-genai>=2026.5",
+    "huggingface_hub>=0.25",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
-]
-npu = [
-    "openvino>=2026.5",
-    "openvino-genai>=2026.5",
 ]
 
 [tool.setuptools]
