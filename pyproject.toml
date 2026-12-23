@@ -28,7 +28,7 @@ dev = [
 [tool.setuptools]
 # flat-layout project: top-level .py files are modules, not a package; data/
 # and designs/ are fixtures and design artifacts, not Python packages.
-py-modules = ["golden_set", "eval_prompts", "llm_client", "extraction", "storage", "match", "explainer", "prompt_loader", "pipeline", "app", "env_loader", "json_response", "eval_local", "document_ingestion", "ingestion_demo", "docling_adapter", "document_types"]
+py-modules = ["golden_set", "eval_prompts", "llm_client", "extraction", "storage", "match", "explainer", "prompt_loader", "pipeline", "app", "env_loader", "json_response", "eval_local", "document_ingestion", "ingestion_demo", "docling_adapter", "document_types", "seed_snapshot"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
