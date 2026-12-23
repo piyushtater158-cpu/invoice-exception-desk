@@ -27,6 +27,7 @@ from ingestion_demo import build_demo_fixture_responses, run_demo_ingestion
 from llm_client import OpenRouterClient, FixtureLLMClient, OllamaClient, OpenVINOClient, OLLAMA_BASE_URL
 from match import PRICE_TOLERANCE_PCT, TAX_TOLERANCE_PP
 from pipeline import seed_all, build_fixture_responses
+import seed_snapshot
 from storage import Storage
 
 ROOT = Path(__file__).resolve().parent
@@ -116,12 +117,30 @@ def _build_app() -> FastAPI:
     data_dir = ROOT / ".data"
     data_dir.mkdir(exist_ok=True)
     storage = Storage(invoices_path=data_dir / "invoices.json", audit_log_path=data_dir / "audit_log.json")
-    seed_log = [e.model_dump() for e in load_seed_audit_log()]
-    storage.seed(invoices=[], audit_log=seed_log)
 
     pos = {po.po_number: po for po in load_purchase_orders()}
     grns = {grn.po_number: grn for grn in load_goods_receipts()}
-    seed_all(load_golden_cases(), llm=llm, pos=pos, grns=grns, storage=storage)
+
+    # SEED_SOURCE=snapshot (the Dockerfile's default) loads a dated, real
+    # run baked ahead of time instead of calling the LLM at every boot --
+    # see seed_snapshot.py's module docstring for why. "live" (the local-dev
+    # default, unchanged) re-runs the full pipeline every startup, same as
+    # always. /documents/submit's LLM calls are untouched either way --
+    # SEED_SOURCE governs only how the 15-invoice demo seed is produced.
+    seed_source = os.environ.get("SEED_SOURCE", "live").strip().lower()
+    snapshot_meta = None
+    snapshot_stale_reason = None
+    if seed_source == "snapshot":
+        invoices, audit_log, ingestion_demo, snapshot_meta = seed_snapshot.load_snapshot()
+        storage.seed(invoices=invoices, audit_log=audit_log)
+        snapshot_stale_reason = seed_snapshot.is_stale(snapshot_meta)
+    elif seed_source == "live":
+        seed_log = [e.model_dump() for e in load_seed_audit_log()]
+        storage.seed(invoices=[], audit_log=seed_log)
+        seed_all(load_golden_cases(), llm=llm, pos=pos, grns=grns, storage=storage)
+        ingestion_demo = run_demo_ingestion(llm)
+    else:
+        raise RuntimeError(f"Unknown SEED_SOURCE={seed_source!r}. Use 'live' or 'snapshot'.")
 
     fastapi_app.state.storage = storage
     fastapi_app.state.mode = mode
@@ -129,7 +148,10 @@ def _build_app() -> FastAPI:
     fastapi_app.state.pos = pos
     fastapi_app.state.grns = grns
     fastapi_app.state.llm = llm
-    fastapi_app.state.ingestion_demo = run_demo_ingestion(llm)
+    fastapi_app.state.ingestion_demo = ingestion_demo
+    fastapi_app.state.seed_source = seed_source
+    fastapi_app.state.snapshot_meta = snapshot_meta
+    fastapi_app.state.snapshot_stale_reason = snapshot_stale_reason
     return fastapi_app
 
 
@@ -172,6 +194,22 @@ def _build_comparison(invoice: dict, pos: dict, grns: dict) -> dict:
 app = _build_app()
 
 
+def _base_context() -> dict:
+    """mode/model_name/seed_source/snapshot_meta/snapshot_stale_reason are
+    needed by every template (base.html's mode banner is rendered on every
+    page, outside any {% block %}), so every route's context dict needs
+    them -- one shared helper instead of hand-copying the same 5 keys at
+    every call site, the same "hand-synced list" anti-pattern D2 already
+    fixed once for the required-field lists."""
+    return {
+        "mode": app.state.mode,
+        "model_name": app.state.model_name,
+        "seed_source": app.state.seed_source,
+        "snapshot_meta": app.state.snapshot_meta,
+        "snapshot_stale_reason": app.state.snapshot_stale_reason,
+    }
+
+
 @app.get("/")
 def root():
     return RedirectResponse(url="/queue")
@@ -183,7 +221,7 @@ def queue(request: Request):
     return templates.TemplateResponse(
         request,
         "queue.html",
-        {"invoices": invoices, "mode": app.state.mode, "model_name": app.state.model_name},
+        {"invoices": invoices, **_base_context()},
     )
 
 
@@ -201,8 +239,7 @@ def invoice_detail(request: Request, invoice_id: str):
             "invoice": invoice,
             "allowed_actions": allowed,
             "comparison": comparison,
-            "mode": app.state.mode,
-            "model_name": app.state.model_name,
+            **_base_context(),
         },
     )
 
@@ -271,17 +308,14 @@ def scorecard(request: Request):
             "straight_through_rate": straight_through_rate,
             "extraction_accuracy": extraction_accuracy,
             "explanation_quality": explanation_quality,
-            "mode": app.state.mode,
-            "model_name": app.state.model_name,
+            **_base_context(),
         },
     )
 
 
 @app.get("/runbook", response_class=HTMLResponse)
 def runbook(request: Request):
-    return templates.TemplateResponse(
-        request, "runbook.html", {"mode": app.state.mode, "model_name": app.state.model_name}
-    )
+    return templates.TemplateResponse(request, "runbook.html", _base_context())
 
 
 @app.get("/documents", response_class=HTMLResponse)
@@ -291,9 +325,8 @@ def documents(request: Request):
         "documents.html",
         {
             "records": app.state.ingestion_demo,
-            "mode": app.state.mode,
-            "model_name": app.state.model_name,
             "doc_types": list(DOCUMENT_TYPES.keys()),
+            **_base_context(),
         },
     )
 
@@ -349,10 +382,9 @@ async def submit_document(request: Request, doc_type: str = Form(...), file: Upl
         "documents.html",
         {
             "records": app.state.ingestion_demo,
-            "mode": app.state.mode,
-            "model_name": app.state.model_name,
             "doc_types": list(DOCUMENT_TYPES.keys()),
             "submit_error": submit_error,
             "submit_result": submit_result,
+            **_base_context(),
         },
     )
