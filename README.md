@@ -7,6 +7,20 @@ portfolio project for a Ford Business Solutions GBS Accounting Skill Team
 application (Job ID 75548) — not an official Ford product, no Ford branding
 anywhere in the app.
 
+## Reading the project
+
+- [`DESIGN.md`](DESIGN.md) — the approved design doc: problem statement,
+  premises, decisions (D1-D6), Next Steps, and the CEO/design/eng review
+  concerns that shaped the build. `TODOS.md` cites this by "Next Steps #N."
+- [`STAKEHOLDER_SUMMARY.md`](STAKEHOLDER_SUMMARY.md) — the plain-language
+  one-pager written for the hiring panel specifically, not a developer.
+- [`STATE_MACHINES.md`](STATE_MACHINES.md) — the 4 state machines this
+  system implements, written before the code that implements them.
+- [`TODOS.md`](TODOS.md) — open items, honestly tracked, not silently
+  dropped.
+- [`prompts/CHANGELOG.md`](prompts/CHANGELOG.md) — the real v1-to-v2 prompt
+  iteration story (a genuine defect found and fixed, not a synthetic one).
+
 ## Why this split (LLM extracts, code decides)
 
 The model never decides whether an invoice is clean or flagged — `match.py`'s
@@ -232,34 +246,59 @@ Fixture mode can only recognize the golden-set's pre-registered prompts, so a
 real submission there always comes back unverified — submitting a real
 document is a live/local-mode feature, and the `/documents` page says so.
 
-## Deployment (Render)
+## Deployment (Google Cloud Run)
 
-`render.yaml` is ready to go — connect this repo in the Render dashboard
-("New +" → "Blueprint", pick this repo) and it picks up the config
-automatically: Python runtime, `pip install -r requirements.txt`,
-`uvicorn app:app --host 0.0.0.0 --port $PORT`.
+Moved off Render: Render's free tier (512MB RAM) can't run Docling + torch
+for the real document-upload path, and Hugging Face Spaces' Docker SDK now
+requires a paid plan. Cloud Run gives 4GB/2 vCPU on a scale-to-zero billing
+model with no local Docker daemon required to deploy (`--source .` triggers
+a remote Cloud Build).
 
-Deployed in **fixture mode** by default, not live mode — decided after a
-cold-start risk check: live-mode startup now runs real extraction +
-explainer + judge LLM calls against all 15 invoices (~110s+), and Render's
-free tier recycles idle instances, so a cold restart risks the platform
-killing the process as unresponsive before it binds a port. Fixture mode
-seeds in seconds and is honestly labeled in the UI. To run live mode instead,
-remove `DEMO_FIXTURE_MODE` from `render.yaml` and set `OPENROUTER_API_KEY` as
-a Render secret (Dashboard → Environment) — accepting the cold-start risk
-above.
+**What's different from a plain "pip install and run":**
+- `Dockerfile` installs CPU-only torch first (PyTorch's own documented
+  `--extra-index-url` pattern) — plain `pip install docling` on linux/amd64
+  pulls ~2.5-3GB of unused CUDA wheels otherwise.
+- Docling's layout/tableformer/rapidocr weights are pre-baked into the image
+  at build time (`docling-tools models download`), so a cold-started
+  container never reaches Hugging Face Hub on a reviewer's first upload.
+- The 15-invoice demo seed runs from a **committed snapshot**
+  (`SEED_SOURCE=snapshot`, the image's default), not a live LLM re-run on
+  every cold start — see `seed_snapshot.py`'s module docstring and the mode
+  banner at the top of every page. `/documents/submit` (real uploads) stays
+  fully live regardless; the snapshot governs the demo seed only. This also
+  closes the old "live-mode startup unsafe for a cold restart" risk outright
+  rather than working around it.
 
-**New risk, not yet resolved:** `docling` pulls in `torch`/`transformers`/
-`accelerate` — a multi-GB install, likely over Render free tier's build-time
-and memory limits, and its OCR model downloads from Hugging Face Hub on first
-real use add more latency/memory pressure on top of that. Not tested against
-an actual Render build. Tracked in `TODOS.md` rather than silently assumed
-to work — the `/documents` submit feature may need to be gated off entirely
-for the Render deployment, separate from the existing fixture-mode decision.
+**Deploy:**
+```bash
+gcloud auth login
+gcloud config set project YOUR_PROJECT_ID
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com
 
-The connect-repo-and-deploy step itself, and recording the demo video (Next
-Steps #10), need a Render account and a screen recorder — both require the
-human on this project, not something done from here.
+# Key goes in Secret Manager, never --set-env-vars (visible via `describe`)
+printf '%s' "sk-or-..." | gcloud secrets create openrouter-api-key --data-file=-
+
+# Mandatory first: bake the snapshot with a real key, then commit it
+python seed_snapshot.py --write
+
+gcloud run deploy invoice-exception-desk \
+  --source . \
+  --region=us-central1 \
+  --allow-unauthenticated \
+  --memory=4Gi --cpu=2 \
+  --min-instances=0 --max-instances=2 --concurrency=8 \
+  --timeout=600 --cpu-boost \
+  --set-env-vars=LLM_PROVIDER=openrouter,EVAL_MODEL=openai/gpt-4o-mini \
+  --set-secrets=OPENROUTER_API_KEY=openrouter-api-key:latest
+```
+
+No `--no-cpu-throttling` (nothing runs outside request handling once seeding
+is snapshot-based — it would only bill idle CPU against the scale-to-zero
+choice). No `--min-instances=1` (the snapshot already makes a cold start
+cheap enough that paying to stay warm isn't needed).
+
+Recording the demo video (Next Steps #10) still needs a human with a screen
+recorder — not something done from here.
 
 ## Known gaps (honest, not hidden)
 

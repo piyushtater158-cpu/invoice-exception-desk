@@ -1,62 +1,72 @@
 # TODOS
 
-## Deployment
+## Open
 
-### Render free-tier cold-start mitigation
+### Torch-free Docling image (investigation, not started)
 
-**What:** Add a lightweight uptime ping (e.g. a free cron service hitting the live URL every 10-14 minutes) to keep the Render free-tier instance warm, avoiding the ~30-50s cold-start delay on a reviewer's first click.
+**What:** `docling` 2.159.1 is a thin wrapper over `docling-slim[standard]`,
+which is what pulls in `torch`/`torchvision`. A torch-free image is
+theoretically reachable via `docling-slim`'s finer-grained extras
+(`convert-core,format-pdf,format-office,feat-ocr-rapidocr-onnx,models-onnxruntime,cli`)
+with `LayoutOptions.engine_options.engine_type = ONNXRUNTIME` and
+`do_table_structure=False` (TableFormer itself runs through
+`docling-ibm-models`, which is torch — there is no documented ONNX path for
+it in this version).
 
-**Why:** A slow first load could read as "broken" to an impatient hiring-panel reviewer — this is first-impression risk on the one audience that matters for this project.
+**Why not done now:** trades ~400MB of image size for an unverified ONNX
+layout path and losing table structure on documents that are literally
+tables (invoices/POs/GRNs) — not a clear win for this project's scale.
+CPU-only torch (the Dockerfile's current approach) already avoids the real
+cost (~2.5-3GB of unused CUDA wheels).
 
-**Context:** Flagged three times across the design and engineering reviews (office-hours R1-8/R2-2/R3-2, carried into /plan-eng-review) without being decided. The core build (Next Steps #1-9 in the design doc) does not depend on this — it only matters once the app is actually deployed and the real cold-start delay can be felt. Start by picking a free uptime-ping service and pointing it at the deployed Render URL.
-
-**Effort:** S
+**Effort:** M to verify feasibility, uncertain to implement
 **Priority:** P3
-**Depends on:** Render deployment (Next Steps #9) must exist first — there's no URL to ping before then.
-
-### Live-mode startup time makes it unsafe for the free tier
-
-**What:** `app.py`'s startup now runs real extraction + explainer + LLM-judge
-calls against all 15 golden-set invoices sequentially when `OPENROUTER_API_KEY`
-is set — measured at ~110s+. Combined with Render free-tier idle-instance
-recycling, a cold restart risks the platform's health check killing the
-process before it ever binds a port.
-
-**Resolution (this session):** `render.yaml` deploys in `DEMO_FIXTURE_MODE=1`
-by default — the user picked this explicitly after being shown the tradeoff
-(fast/safe/honestly-labeled vs. a real-model demo with real cold-start risk
-and real API cost per restart). Live mode remains available by flipping the
-env var, at the user's own risk.
-
-**If live mode is ever wanted on Render:** the real fix is making `seed_all`
-concurrent (the 15 cases are independent until the duplicate-check/audit-log
-step, which is the one part STATE_MACHINES.md #4 requires to stay sequential)
-or moving seeding to a background task after the server starts accepting
-requests, rather than blocking startup. Not done — out of scope unless the
-user asks for live-mode deployment.
-
-### Docling's install weight may break the Render build/runtime
-
-**What:** `docling` (real document-intake conversion, added 2026-12-23) pulls
-in `torch`, `transformers`, `accelerate`, and downloads OCR/layout model
-weights from Hugging Face Hub on first real use — a multi-GB install plus a
-real network fetch at runtime. Render's free tier has build-time and memory
-limits this has not been tested against.
-
-**Why:** Confirmed working locally (real PDF + real text-file conversion,
-verified by hand), but "works on a dev machine with a cached model" and
-"works in a fresh Render free-tier container" are different claims — this is
-exactly the kind of untested assumption this project's evidence discipline
-exists to catch.
-
-**Options, not yet decided:** (1) accept the risk and try the Render build
-as-is; (2) gate the `/documents/submit` route off entirely in the Render
-deployment (env-var flag) while keeping it live locally; (3) pre-warm the
-model cache into the deploy image. Needs an actual Render build attempt to
-know which is necessary — can't be resolved from here.
-
-**Effort:** S to test, M-L to fix depending on what breaks
-**Priority:** P2 (blocks confidently claiming "it deploys" for the new feature)
-**Depends on:** Render deployment (Next Steps #10) existing first — same dependency as the existing cold-start item above.
 
 ## Completed
+
+### Render free-tier cold-start mitigation — no longer applicable
+
+Was: add an uptime ping to keep a Render free-tier instance warm. Moot —
+the deploy target moved to Google Cloud Run (Render's free tier can't run
+Docling+torch at all), and the 15-invoice demo seed now boots from a
+committed snapshot (`SEED_SOURCE=snapshot`, see `seed_snapshot.py`) rather
+than a live LLM re-run, so a cold start is seconds, not the ~30-50s this
+item existed to paper over. Nothing left to warm-ping.
+
+### Live-mode startup time makes it unsafe for a cold restart — resolved
+
+Was: `app.py`'s startup ran real extraction + explainer + judge LLM calls
+against all 15 golden-set invoices sequentially (~110s+), unsafe against
+Cloud Run's scale-to-zero (every cold start would re-run it and re-spend
+real API credits) the same way it was unsafe against Render's free-tier
+idle-instance recycling.
+
+**Resolution:** `seed_snapshot.py` bakes a dated, real (non-fixture) run of
+the pipeline once; `SEED_SOURCE=snapshot` (the Dockerfile's default) loads
+it at boot instead of calling the LLM. `is_stale()` warns in the UI banner
+if `golden_cases.json` or a tracked prompt file changes after the snapshot
+was written, so this can't silently rot into serving stale numbers forever.
+`/documents/submit` (real uploads) is untouched — always live, regardless
+of `SEED_SOURCE`. Making `seed_all` itself concurrent (the alternative fix
+considered previously) is no longer needed: the snapshot makes it moot for
+the deployed instance, and local dev's `SEED_SOURCE=live` default (real,
+recomputed every startup) is unaffected either way.
+
+### Docling's install weight may break the build/runtime — addressed, pending the real deploy to confirm
+
+Was: `docling` pulls in `torch`/`transformers`/`accelerate` (confirmed: a
+real multi-GB install) plus a real first-use model download from Hugging
+Face Hub — untested against any real container build.
+
+**Resolution:** `Dockerfile` installs CPU-only torch first (PyTorch's own
+`--extra-index-url` pattern — avoids ~2.5-3GB of unused CUDA wheels that a
+plain `pip install docling` pulls on linux/amd64) and pre-bakes Docling's
+layout/tableformer/rapidocr weights at build time (`docling-tools models
+download`, `DOCLING_ARTIFACTS_PATH` set so a wrong bake fails loudly at
+first use rather than silently fetching from HF Hub). Chose option (1)
+from the original 3 — accept the risk and build it properly — over gating
+the feature off (2) or pre-warming the cache a different way (3), since the
+real upload path working in production was the explicit goal, not a
+fallback to avoid. **Not yet verified against a real Cloud Run build** —
+that happens next; this entry gets a final update with the measured image
+size and cold-start timing once the actual deploy runs, not before.
