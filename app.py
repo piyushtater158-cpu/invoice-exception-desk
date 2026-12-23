@@ -10,9 +10,18 @@ construction (a real link needs no tabindex/role shim to be keyboard-operable).
 """
 from __future__ import annotations
 
+import mimetypes
 import os
 import tempfile
 from pathlib import Path
+
+# StaticFiles resolves content-type via the OS's registered MIME types
+# (mimetypes.guess_type) -- .woff2 isn't registered on every platform
+# (verified missing on this dev machine's Windows mimetypes DB, serving the
+# self-hosted fonts below as application/octet-stream instead). Registered
+# explicitly so it's correct everywhere, not dependent on the deploy
+# platform's own mimetypes database.
+mimetypes.add_type("font/woff2", ".woff2")
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse

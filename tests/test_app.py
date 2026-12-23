@@ -4,6 +4,7 @@ wiring, not of a live LLM (that's the separate, explicitly-skipped test in
 test_llm_client.py).
 """
 import os
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -288,6 +289,21 @@ def test_submit_document_corrupt_file_shows_a_clear_error_not_a_crash(client):
     )
     assert response.status_code == 200
     assert "could not read" in response.text.lower()
+
+
+def test_fonts_are_self_hosted_not_fetched_from_a_cdn():
+    # T10 regression: the font-family declarations existed with no actual
+    # font file anywhere in the repo (silent fallback to the next stack
+    # entry on any machine without Inter/JetBrains Mono pre-installed).
+    # Guards both directions: real @font-face rules exist, and nothing
+    # fetches from a font CDN at runtime.
+    css = Path("static/style.css").read_text(encoding="utf-8")
+    assert "@font-face" in css
+    assert "/static/fonts/" in css
+    for forbidden in ("fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"):
+        assert forbidden not in css
+    for font_file in ("inter-400.woff2", "inter-600.woff2", "inter-700.woff2", "jetbrains-mono-400.woff2"):
+        assert Path("static/fonts", font_file).exists(), f"missing {font_file}"
 
 
 def test_runbook_renders_failure_modes(client):
