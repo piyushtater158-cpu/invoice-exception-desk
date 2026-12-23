@@ -1,6 +1,46 @@
 /* Visual language carried over from designs/mockup-exception-desk.html (v4,
    "premium glassmorphic" — approved in /design-shotgun). No Ford logo/wordmark
    anywhere — independent portfolio project. */
+
+/* Self-hosted, no CDN fetch (T10 gap close): the font-family declarations
+   below used to name "Inter"/"JetBrains Mono" with no actual font file
+   anywhere in the repo, so they silently fell back to the next entry in the
+   stack on any machine without them pre-installed — the approved wireframe's
+   typography decision never actually rendered for most viewers. SIL OFL
+   1.1 licensed (static/fonts/LICENSE-*.txt, required by the license for
+   redistribution) — latin-ext subset for broader glyph coverage than the
+   default latin subset; JetBrains Mono's subset still has no ₹ glyph (no
+   common monospace web font does), noted here since nothing in this app's
+   current UI actually renders that character in a .mono element. */
+@font-face{
+  font-family:"Inter";
+  font-style:normal;
+  font-weight:400;
+  font-display:swap;
+  src:url("/static/fonts/inter-400.woff2") format("woff2");
+}
+@font-face{
+  font-family:"Inter";
+  font-style:normal;
+  font-weight:600;
+  font-display:swap;
+  src:url("/static/fonts/inter-600.woff2") format("woff2");
+}
+@font-face{
+  font-family:"Inter";
+  font-style:normal;
+  font-weight:700;
+  font-display:swap;
+  src:url("/static/fonts/inter-700.woff2") format("woff2");
+}
+@font-face{
+  font-family:"JetBrains Mono";
+  font-style:normal;
+  font-weight:400;
+  font-display:swap;
+  src:url("/static/fonts/jetbrains-mono-400.woff2") format("woff2");
+}
+
 :root{
   --ford-blue:#00338d;
   --ford-blue-dark:#001f54;

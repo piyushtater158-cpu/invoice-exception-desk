@@ -41,7 +41,7 @@ class IngestionResult:
     status: str  # "ready" | "unverified"
     fields: BaseModel | None
     confidence: dict[str, float]
-    reason: str | None = None  # "low_confidence" | "parse_exception" when unverified
+    reason: str | None = None  # "low_confidence" | "parse_exception" | "confidence_unavailable" when unverified
 
 
 def ingest_fields(raw_text: str, llm: LLMClient, schema: type[BaseModel], system_prompt: str) -> BaseModel:
@@ -67,16 +67,29 @@ def ingest_with_routing(
     confidence: dict[str, float] | None,
     required_fields: frozenset[str],
     threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+    confidence_unavailable: bool = False,
 ) -> IngestionResult:
     """A caught parse/validation exception (hard failure or provider outage) is
     treated as equivalent to confidence 0 and routed to "unverified", exactly
-    like a genuinely low-confidence document — this function must never raise."""
+    like a genuinely low-confidence document — this function must never raise.
+
+    confidence_unavailable=True means the caller's confidence source (e.g.
+    Docling, for a non-PDF/image format that its SimplePipeline never scores)
+    reported NaN/nothing, not a low number. This is NOT the same as a low
+    confidence dict: `average < threshold` is False for an all-NaN-derived
+    dict that got coerced to a number, which would silently default to
+    "ready" — exactly the failure mode this flag exists to prevent. When set,
+    the LLM still runs (so the caller can show what was extracted), but the
+    result is always forced to "unverified", never "ready"."""
     resolved_confidence = confidence if confidence is not None else {f: 1.0 for f in required_fields}
 
     try:
         fields = ingest_fields(raw_text, llm, schema, system_prompt)
     except (IngestionError, LLMCallError):
         return IngestionResult(status="unverified", fields=None, confidence=resolved_confidence, reason="parse_exception")
+
+    if confidence_unavailable:
+        return IngestionResult(status="unverified", fields=fields, confidence=resolved_confidence, reason="confidence_unavailable")
 
     average_confidence = sum(resolved_confidence.values()) / len(resolved_confidence)
     if average_confidence < threshold:

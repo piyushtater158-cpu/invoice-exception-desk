@@ -7,6 +7,20 @@ portfolio project for a Ford Business Solutions GBS Accounting Skill Team
 application (Job ID 75548) — not an official Ford product, no Ford branding
 anywhere in the app.
 
+## Reading the project
+
+- [`DESIGN.md`](DESIGN.md) — the approved design doc: problem statement,
+  premises, decisions (D1-D6), Next Steps, and the CEO/design/eng review
+  concerns that shaped the build. `TODOS.md` cites this by "Next Steps #N."
+- [`STAKEHOLDER_SUMMARY.md`](STAKEHOLDER_SUMMARY.md) — the plain-language
+  one-pager written for the hiring panel specifically, not a developer.
+- [`STATE_MACHINES.md`](STATE_MACHINES.md) — the 4 state machines this
+  system implements, written before the code that implements them.
+- [`TODOS.md`](TODOS.md) — open items, honestly tracked, not silently
+  dropped.
+- [`prompts/CHANGELOG.md`](prompts/CHANGELOG.md) — the real v1-to-v2 prompt
+  iteration story (a genuine defect found and fixed, not a synthetic one).
+
 ## Why this split (LLM extracts, code decides)
 
 The model never decides whether an invoice is clean or flagged — `match.py`'s
@@ -117,7 +131,7 @@ silently default to the tiniest model.
 pytest
 ```
 
-184 tests, TDD throughout (red confirmed before every implementation). One
+221 tests, TDD throughout (red confirmed before every implementation). One
 test is skipped unless `OPENROUTER_API_KEY` is set — it's a real network call
 against OpenRouter, written honestly as a skip rather than mocked to look
 like it passed:
@@ -211,43 +225,110 @@ this app. This is a deliberate extension of the no-auth posture (D3): an
 unauthenticated, unlisted-URL app now has a write surface that can alter live
 match outcomes, accepted explicitly after the tradeoff was raised.
 
-Confidence for a real upload is a **heuristic** (how much readable text
-Docling actually recovered — longer output scores higher), not Docling's real
-per-field OCR confidence score. Labeled as such in the UI and here, not
-presented as more rigorous than it is; see Known Gaps.
+Confidence for a real upload is Docling's own `ConfidenceReport.low_score` —
+the weakest of its OCR/layout/parse/table sub-scores, averaged across pages
+(the conservative choice: a false "ready" risks posting a wrong number into
+a live three-way match, a false "unverified" costs one human glance). This is
+**document-level, never per-field** — Docling has no mechanism that maps a
+score back to "this is the amount field," so the upload panel shows one
+honest number, not a dict dressed up to look per-field. Non-PDF/image
+formats (DOCX, TXT, HTML, …) run through Docling's `SimplePipeline`, which
+populates no confidence at all — that case is reported as "unmeasured" and
+routed to **unverified** explicitly, never defaulted to "ready" because a
+NaN comparison happened to come back false. A short-but-clearly-OCR'd scan
+(verified by hand: 3 characters, read with 0.87 recognition confidence) is
+separately capped to 0 — Docling's score measures how clearly what it found
+was read, never how much was found, so "not enough content to extract from"
+needs its own check. Labeled as such in the UI and here, not presented as
+more rigorous than it is; see Known Gaps.
 
 Fixture mode can only recognize the golden-set's pre-registered prompts, so a
 real submission there always comes back unverified — submitting a real
 document is a live/local-mode feature, and the `/documents` page says so.
 
-## Deployment (Render)
+## Deployment (Google Cloud Run)
 
-`render.yaml` is ready to go — connect this repo in the Render dashboard
-("New +" → "Blueprint", pick this repo) and it picks up the config
-automatically: Python runtime, `pip install -r requirements.txt`,
-`uvicorn app:app --host 0.0.0.0 --port $PORT`.
+Moved off Render: Render's free tier (512MB RAM) can't run Docling + torch
+for the real document-upload path, and Hugging Face Spaces' Docker SDK now
+requires a paid plan. Cloud Run gives 4GB/2 vCPU on a scale-to-zero billing
+model with no local Docker daemon required to deploy (`--source .` triggers
+a remote Cloud Build).
 
-Deployed in **fixture mode** by default, not live mode — decided after a
-cold-start risk check: live-mode startup now runs real extraction +
-explainer + judge LLM calls against all 15 invoices (~110s+), and Render's
-free tier recycles idle instances, so a cold restart risks the platform
-killing the process as unresponsive before it binds a port. Fixture mode
-seeds in seconds and is honestly labeled in the UI. To run live mode instead,
-remove `DEMO_FIXTURE_MODE` from `render.yaml` and set `OPENROUTER_API_KEY` as
-a Render secret (Dashboard → Environment) — accepting the cold-start risk
-above.
+**What's different from a plain "pip install and run":**
+- `Dockerfile` installs CPU-only torch first (PyTorch's own documented
+  `--extra-index-url` pattern) — plain `pip install docling` on linux/amd64
+  pulls ~2.5-3GB of unused CUDA wheels otherwise.
+- Docling's layout/tableformer/rapidocr weights are pre-baked into the image
+  at build time (`docling-tools models download`), so a cold-started
+  container never reaches Hugging Face Hub on a reviewer's first upload.
+- The 15-invoice demo seed runs from a **committed snapshot**
+  (`SEED_SOURCE=snapshot`, the image's default), not a live LLM re-run on
+  every cold start — see `seed_snapshot.py`'s module docstring and the mode
+  banner at the top of every page. `/documents/submit` (real uploads) stays
+  fully live regardless; the snapshot governs the demo seed only. This also
+  closes the old "live-mode startup unsafe for a cold restart" risk outright
+  rather than working around it.
 
-**New risk, not yet resolved:** `docling` pulls in `torch`/`transformers`/
-`accelerate` — a multi-GB install, likely over Render free tier's build-time
-and memory limits, and its OCR model downloads from Hugging Face Hub on first
-real use add more latency/memory pressure on top of that. Not tested against
-an actual Render build. Tracked in `TODOS.md` rather than silently assumed
-to work — the `/documents` submit feature may need to be gated off entirely
-for the Render deployment, separate from the existing fixture-mode decision.
+**Deploy:**
+```bash
+gcloud auth login
+gcloud config set project YOUR_PROJECT_ID
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com
 
-The connect-repo-and-deploy step itself, and recording the demo video (Next
-Steps #10), need a Render account and a screen recorder — both require the
-human on this project, not something done from here.
+# Key goes in Secret Manager, never --set-env-vars (visible via `describe`)
+printf '%s' "sk-or-..." | gcloud secrets create openrouter-api-key --data-file=-
+
+# Mandatory first: bake the snapshot with a real key, then commit it
+python seed_snapshot.py --write
+
+gcloud run deploy invoice-exception-desk \
+  --source . \
+  --region=us-central1 \
+  --allow-unauthenticated \
+  --memory=4Gi --cpu=2 \
+  --min-instances=0 --max-instances=2 --concurrency=8 \
+  --timeout=600 --cpu-boost \
+  --set-env-vars=LLM_PROVIDER=openrouter,EVAL_MODEL=openai/gpt-4o-mini \
+  --set-secrets=OPENROUTER_API_KEY=openrouter-api-key:latest
+```
+
+No `--no-cpu-throttling` (nothing runs outside request handling once seeding
+is snapshot-based — it would only bill idle CPU against the scale-to-zero
+choice). No `--min-instances=1` (the snapshot already makes a cold start
+cheap enough that paying to stay warm isn't needed).
+
+**Live:** https://invoice-exception-desk-uqsdbxdsmq-uc.a.run.app
+
+**Measured, not predicted** (2026-12-23, first real deploy):
+- First build (fresh Artifact Registry repo + pre-baking Docling's weights):
+  succeeded on the first attempt, no Dockerfile/dependency fixes needed. Combined
+  Artifact Registry repo size across both builds: ~2.6GB.
+- Cold start to first byte on `/queue` (fresh revision, nothing warm yet):
+  **~1.1s** — this is the number the snapshot-seeding fix (Next Steps risk,
+  TODOS.md) exists to produce; the old live-reseed path measured ~110s+.
+- First real upload (`/documents/submit`) after a cold start: **~55s** —
+  the one-time cost of lazily importing torch and loading Docling's
+  layout/OCR models into memory (`docling_adapter._get_converter()`'s
+  lazy-build, by design — see Phase 2's module docstring). Every upload
+  after that on the same warm instance: **~2-5s**. Worth knowing if a
+  reviewer's very first click happens to be an upload rather than the queue.
+- Verified against real files, not just unit tests: a real PDF
+  (`sample_purchase_order.pdf`) came back **Ready**, confidence low 0.69 /
+  mean 0.84, grade "fair"; a plain `.txt` file came back **Unverified ·
+  confidence unavailable** (the NaN-branch fix firing correctly — Docling's
+  SimplePipeline never scores non-PDF/image formats); a deliberately sparse
+  scan came back **Unverified · low confidence** (the minimum-recovered-text
+  floor correctly overriding Docling's otherwise-high OCR-clarity score).
+- Zero ERROR-severity log entries during or after these tests — no OOM, no
+  crash.
+- One real deploy-time fix needed beyond what local testing caught: the
+  Cloud Run service's default compute service account had no Secret
+  Manager access until granted explicitly
+  (`gcloud secrets add-iam-policy-binding ... --role=roles/secretmanager.secretAccessor`)
+  — not obvious from local runs, where the key just comes from `.env`.
+
+Recording the demo video (Next Steps #10) still needs a human with a screen
+recorder — not something done from here.
 
 ## Known gaps (honest, not hidden)
 
@@ -256,10 +337,13 @@ human on this project, not something done from here.
   submitted document (`/documents`) goes through real Docling conversion.
   The seeded golden set is intentionally left alone so the documented
   "15 invoices" figure and existing test suite stay stable.
-- Real-upload confidence (`/documents/submit`) is a heuristic (how much text
-  Docling recovered), not Docling's real per-field OCR confidence score — see
-  "Document intake" above. The 15-invoice seed's `simulated_confidence`
-  remains a stand-in for the same reason it always was.
+- Real-upload confidence (`/documents/submit`) is Docling's real
+  `ConfidenceReport.low_score`, but it is **document-level, never per-field**
+  — Docling has no field-to-score mapping at all, so there is no way to show
+  "the amount field was read at 0.6 confidence" for a real upload, only "this
+  document was read at 0.6 confidence." The 15-invoice seed's
+  `simulated_confidence` remains per-field and simulated for that reason —
+  see "Document intake" above.
 - Extraction accuracy and explanation-quality scorecard figures are real in
   local Ollama mode, local OpenVINO NPU mode, and OpenRouter live mode; fixture mode shows
   "not computed"/"not yet computed," never a faked number — fixture mode

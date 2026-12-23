@@ -52,6 +52,12 @@
   {% else %}
     <span class="pill">Fixture mode &mdash; offline demo, running against golden-set ground truth, not a live LLM</span>
   {% endif %}
+  {% if seed_source == "snapshot" and snapshot_meta %}
+    <span class="pill" title="Document uploads below still run live, right now">Queue seeded from a real {{ snapshot_meta.provider }} run on {{ snapshot_meta.generated_at[:10] }} ({{ snapshot_meta.model }}) &mdash; not recomputed on every container start. Uploads run live.</span>
+    {% if snapshot_stale_reason %}
+    <span class="pill" style="background:#fff3e6;color:#7a3c08;">&#9888; {{ snapshot_stale_reason }}</span>
+    {% endif %}
+  {% endif %}
 </div>
 
 {% block content %}{% endblock %}

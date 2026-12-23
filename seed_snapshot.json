@@ -1,0 +1,642 @@
+{
+  "meta": {
+    "generated_at": "2026-12-23T14:17:31.564541+00:00",
+    "provider": "live",
+    "model": "openai/gpt-4o-mini",
+    "prompt_versions": {
+      "extraction_v2": "d051f09157d8",
+      "explainer_v1": "35fe74e343c9",
+      "judge_v1": "cfa42fd59a8e",
+      "po_ingestion_v1": "bd66f6fbfe36",
+      "grn_ingestion_v1": "121cf83e61f8"
+    },
+    "golden_cases_sha256": "72be6ae962ab40c5a0b754daf0c727f14e4f2b69f7c6273d53cfddfb96a3b57f",
+    "docling_version": "2.159.1"
+  },
+  "invoices": [
+    {
+      "id": "clean-01",
+      "vendor": "Anand Steel Traders",
+      "invoice_number": "INV-2219",
+      "status": "clean",
+      "exception_type": null,
+      "detail": "Matched within tolerance on all fields.",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Anand Steel Traders",
+        "invoice_number": "INV-2219",
+        "invoice_date": "2026-11-20",
+        "po_reference": "PO-4402",
+        "quantity": 280,
+        "unit_price": 444.64,
+        "tax_rate": 18.0
+      }
+    },
+    {
+      "id": "clean-02",
+      "vendor": "Horizon Textiles",
+      "invoice_number": "INV-3101",
+      "status": "clean",
+      "exception_type": null,
+      "detail": "Matched within tolerance on all fields.",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Horizon Textiles",
+        "invoice_number": "INV-3101",
+        "invoice_date": "2026-11-21",
+        "po_reference": "PO-4410",
+        "quantity": 150,
+        "unit_price": 210.0,
+        "tax_rate": 5.0
+      }
+    },
+    {
+      "id": "clean-03",
+      "vendor": "Prime Logistics Services",
+      "invoice_number": "INV-3102",
+      "status": "clean",
+      "exception_type": null,
+      "detail": "Matched within tolerance on all fields.",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Prime Logistics Services",
+        "invoice_number": "INV-3102",
+        "invoice_date": "2026-11-21",
+        "po_reference": "PO-4418",
+        "quantity": 60,
+        "unit_price": 825.0,
+        "tax_rate": 18.0
+      }
+    },
+    {
+      "id": "clean-04",
+      "vendor": "Nexus Components Ltd",
+      "invoice_number": "INV-3103",
+      "status": "clean",
+      "exception_type": null,
+      "detail": "Matched within tolerance on all fields.",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Nexus Components Ltd",
+        "invoice_number": "INV-3103",
+        "invoice_date": "2026-11-22",
+        "po_reference": "PO-4425",
+        "quantity": 300,
+        "unit_price": 95.5,
+        "tax_rate": 12.0
+      }
+    },
+    {
+      "id": "clean-05",
+      "vendor": "Sunrise Packaging Co.",
+      "invoice_number": "INV-3104",
+      "status": "clean",
+      "exception_type": null,
+      "detail": "Matched within tolerance on all fields.",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Sunrise Packaging Co.",
+        "invoice_number": "INV-3104",
+        "invoice_date": "2026-11-22",
+        "po_reference": "PO-4433",
+        "quantity": 500,
+        "unit_price": 18.4,
+        "tax_rate": 18.0
+      }
+    },
+    {
+      "id": "clean-06",
+      "vendor": "Everest Hardware Supplies",
+      "invoice_number": "INV-3105",
+      "status": "clean",
+      "exception_type": null,
+      "detail": "Matched within tolerance on all fields.",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Everest Hardware Supplies",
+        "invoice_number": "INV-3105",
+        "invoice_date": "2026-11-23",
+        "po_reference": "PO-4441",
+        "quantity": 80,
+        "unit_price": 612.0,
+        "tax_rate": 18.0
+      }
+    },
+    {
+      "id": "clean-07",
+      "vendor": "Coastal Freight Carriers",
+      "invoice_number": "INV-3106",
+      "status": "clean",
+      "exception_type": null,
+      "detail": "Matched within tolerance on all fields.",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Coastal Freight Carriers",
+        "invoice_number": "INV-3106",
+        "invoice_date": "2026-11-23",
+        "po_reference": "PO-4448",
+        "quantity": 1,
+        "unit_price": 42000.0,
+        "tax_rate": 18.0
+      }
+    },
+    {
+      "id": "clean-08",
+      "vendor": "Vertex Industrial Tools",
+      "invoice_number": "INV-3107",
+      "status": "clean",
+      "exception_type": null,
+      "detail": "Matched within tolerance on all fields.",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Vertex Industrial Tools",
+        "invoice_number": "INV-3107",
+        "invoice_date": "2026-11-24",
+        "po_reference": "PO-4455",
+        "quantity": 200,
+        "unit_price": 145.0,
+        "tax_rate": 28.0
+      }
+    },
+    {
+      "id": "clean-09",
+      "vendor": "Meridian Office Supplies",
+      "invoice_number": "INV-3108",
+      "status": "clean",
+      "exception_type": null,
+      "detail": "Matched within tolerance on all fields.",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Meridian Office Supplies",
+        "invoice_number": "INV-3108",
+        "invoice_date": "2026-11-24",
+        "po_reference": "PO-4462",
+        "quantity": 400,
+        "unit_price": 32.75,
+        "tax_rate": 12.0
+      }
+    },
+    {
+      "id": "exc-price-01",
+      "vendor": "Kaveri Auto Components",
+      "invoice_number": "INV-2231",
+      "status": "flagged",
+      "exception_type": "price_mismatch",
+      "detail": "Invoice unit price 176.4 deviates 5.0% from PO price 168.0 (tolerance 2%).",
+      "explanation": "The invoice was flagged due to a price mismatch. The invoice unit price of 176.4 deviates by 5.0% from the PO price of 168.0, which exceeds the allowed tolerance of 2%. This information is sourced from \"PO PO-4471 unit price line.\" Please review the pricing details and confirm if the invoice should be adjusted or if further action is needed.",
+      "explanation_source": "llm",
+      "explanation_quality_score": 1.0,
+      "source_ref": "PO PO-4471 unit price line",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Kaveri Auto Components",
+        "invoice_number": "INV-2231",
+        "invoice_date": "2026-12-01",
+        "po_reference": "PO-4471",
+        "quantity": 500,
+        "unit_price": 176.4,
+        "tax_rate": 18.0
+      }
+    },
+    {
+      "id": "exc-qty-01",
+      "vendor": "Global Tooling Co.",
+      "invoice_number": "INV-2244",
+      "status": "flagged",
+      "exception_type": "quantity_mismatch",
+      "detail": "Invoice bills 120 units but goods receipt confirms 100.",
+      "explanation": "The invoice from Global Tooling Co. has been flagged due to a quantity mismatch. The invoice bills for 120 units, but the goods receipt confirms only 100 units. This information comes from Goods receipt GRN-9104 for PO PO-4390. Please review the invoice and consider adjusting the quantity to match the goods receipt.",
+      "explanation_source": "llm",
+      "explanation_quality_score": 1.0,
+      "source_ref": "Goods receipt GRN-9104 for PO PO-4390",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Global Tooling Co.",
+        "invoice_number": "INV-2244",
+        "invoice_date": "2026-12-02",
+        "po_reference": "PO-4390",
+        "quantity": 120,
+        "unit_price": 2849.0,
+        "tax_rate": 18.0
+      }
+    },
+    {
+      "id": "exc-dup-01",
+      "vendor": "Suresh Fasteners Pvt Ltd",
+      "invoice_number": "INV-2231",
+      "status": "flagged",
+      "exception_type": "duplicate_invoice",
+      "detail": "Suresh Fasteners Pvt Ltd invoice INV-2231 already exists in the audit log.",
+      "explanation": "This invoice has been flagged as a duplicate because Suresh Fasteners Pvt Ltd invoice INV-2231 already exists in the audit log. This information comes from the source reference: Audit log \u2014 Suresh Fasteners Pvt Ltd invoice INV-2231. Please review the audit log and confirm whether this invoice should be processed or if it needs to be removed.",
+      "explanation_source": "llm",
+      "explanation_quality_score": 1.0,
+      "source_ref": "Audit log \u2014 Suresh Fasteners Pvt Ltd invoice INV-2231",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Suresh Fasteners Pvt Ltd",
+        "invoice_number": "INV-2231",
+        "invoice_date": "2026-12-21",
+        "po_reference": "PO-4350",
+        "quantity": 40,
+        "unit_price": 560.0,
+        "tax_rate": 18.0
+      }
+    },
+    {
+      "id": "exc-po-01",
+      "vendor": "Veda Logistics",
+      "invoice_number": "INV-2256",
+      "status": "flagged",
+      "exception_type": "missing_po",
+      "detail": "PO PO-4499 not found in the PO feed for vendor Veda Logistics.",
+      "explanation": "This invoice was flagged because the purchase order (PO) PO-4499 is not found in the PO feed for the vendor Veda Logistics. The specific detail is that \"PO-4499 not found\" as noted in the source reference. Please verify the PO details or obtain the correct PO before processing this invoice further.",
+      "explanation_source": "llm",
+      "explanation_quality_score": 1.0,
+      "source_ref": "PO feed \u2014 PO-4499 not found",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Veda Logistics",
+        "invoice_number": "INV-2256",
+        "invoice_date": "2026-12-03",
+        "po_reference": "PO-4499",
+        "quantity": 35,
+        "unit_price": 1600.0,
+        "tax_rate": 18.0
+      }
+    },
+    {
+      "id": "exc-tax-01",
+      "vendor": "Shree Metal Works",
+      "invoice_number": "INV-2261",
+      "status": "flagged",
+      "exception_type": "tax_mismatch",
+      "detail": "Invoice applies 12.0% GST; PO/contract schedule specifies 18.0%.",
+      "explanation": "The invoice from Shree Metal Works has been flagged due to a tax mismatch. The invoice applies a 12.0% GST, while the PO/contract schedule specifies an 18.0% tax rate. This information is sourced from the PO PO-4512 tax schedule. Please review the invoice and adjust the tax rate accordingly before processing.",
+      "explanation_source": "llm",
+      "explanation_quality_score": 1.0,
+      "source_ref": "PO PO-4512 tax schedule",
+      "confidence": {
+        "invoice_date": 1.0,
+        "quantity": 1.0,
+        "invoice_number": 1.0,
+        "unit_price": 1.0,
+        "po_reference": 1.0,
+        "tax_rate": 1.0,
+        "vendor": 1.0
+      },
+      "fields": {
+        "vendor": "Shree Metal Works",
+        "invoice_number": "INV-2261",
+        "invoice_date": "2026-12-04",
+        "po_reference": "PO-4512",
+        "quantity": 50,
+        "unit_price": 1700.0,
+        "tax_rate": 12.0
+      }
+    },
+    {
+      "id": "exc-scan-01",
+      "vendor": "Nanda Packaging",
+      "invoice_number": "INV-2278",
+      "status": "manual_entry",
+      "exception_type": "unreadable_scan",
+      "detail": "Extraction confidence below threshold",
+      "explanation": null,
+      "explanation_source": null,
+      "explanation_quality_score": null,
+      "source_ref": "Scanned PDF, page 1 (OCR confidence 0.29 avg)",
+      "confidence": {
+        "vendor": 0.4,
+        "invoice_number": 0.38,
+        "invoice_date": 0.35,
+        "po_reference": 0.15,
+        "quantity": 0.3,
+        "unit_price": 0.25,
+        "tax_rate": 0.2
+      },
+      "fields": {
+        "vendor": "Nand Pack",
+        "invoice_number": "___-2278",
+        "invoice_date": "____-__-__",
+        "po_reference": "____",
+        "quantity": 0,
+        "unit_price": 0.0,
+        "tax_rate": 0.0
+      }
+    }
+  ],
+  "audit_log": [
+    {
+      "vendor": "Suresh Fasteners Pvt Ltd",
+      "invoice_number": "INV-2231",
+      "amount": 26432.0,
+      "date": "2026-12-10",
+      "ledger_ref": "PL-5521",
+      "status": "paid"
+    },
+    {
+      "vendor": "Anand Steel Traders",
+      "invoice_number": "INV-2219",
+      "event": "clean",
+      "detail": "clean-01"
+    },
+    {
+      "vendor": "Horizon Textiles",
+      "invoice_number": "INV-3101",
+      "event": "clean",
+      "detail": "clean-02"
+    },
+    {
+      "vendor": "Prime Logistics Services",
+      "invoice_number": "INV-3102",
+      "event": "clean",
+      "detail": "clean-03"
+    },
+    {
+      "vendor": "Nexus Components Ltd",
+      "invoice_number": "INV-3103",
+      "event": "clean",
+      "detail": "clean-04"
+    },
+    {
+      "vendor": "Sunrise Packaging Co.",
+      "invoice_number": "INV-3104",
+      "event": "clean",
+      "detail": "clean-05"
+    },
+    {
+      "vendor": "Everest Hardware Supplies",
+      "invoice_number": "INV-3105",
+      "event": "clean",
+      "detail": "clean-06"
+    },
+    {
+      "vendor": "Coastal Freight Carriers",
+      "invoice_number": "INV-3106",
+      "event": "clean",
+      "detail": "clean-07"
+    },
+    {
+      "vendor": "Vertex Industrial Tools",
+      "invoice_number": "INV-3107",
+      "event": "clean",
+      "detail": "clean-08"
+    },
+    {
+      "vendor": "Meridian Office Supplies",
+      "invoice_number": "INV-3108",
+      "event": "clean",
+      "detail": "clean-09"
+    },
+    {
+      "vendor": "Kaveri Auto Components",
+      "invoice_number": "INV-2231",
+      "event": "flagged",
+      "detail": "exc-price-01"
+    },
+    {
+      "vendor": "Global Tooling Co.",
+      "invoice_number": "INV-2244",
+      "event": "flagged",
+      "detail": "exc-qty-01"
+    },
+    {
+      "vendor": "Suresh Fasteners Pvt Ltd",
+      "invoice_number": "INV-2231",
+      "event": "flagged",
+      "detail": "exc-dup-01"
+    },
+    {
+      "vendor": "Veda Logistics",
+      "invoice_number": "INV-2256",
+      "event": "flagged",
+      "detail": "exc-po-01"
+    },
+    {
+      "vendor": "Shree Metal Works",
+      "invoice_number": "INV-2261",
+      "event": "flagged",
+      "detail": "exc-tax-01"
+    },
+    {
+      "vendor": "Nanda Packaging",
+      "invoice_number": "INV-2278",
+      "event": "manual_entry",
+      "detail": "exc-scan-01"
+    }
+  ],
+  "ingestion_demo": [
+    {
+      "id": "demo-po-clean",
+      "doc_type": "po",
+      "status": "ready",
+      "reason": null,
+      "confidence": {
+        "po_number": 0.95,
+        "vendor": 0.95,
+        "quantity": 0.95,
+        "unit_price": 0.95,
+        "tax_rate": 0.95
+      },
+      "fields": {
+        "po_number": "PO-9900",
+        "vendor": "Bluewave Components",
+        "quantity": 40,
+        "unit_price": 212.5,
+        "tax_rate": 12.0
+      }
+    },
+    {
+      "id": "demo-po-garbled",
+      "doc_type": "po",
+      "status": "unverified",
+      "reason": "low_confidence",
+      "confidence": {
+        "po_number": 0.3,
+        "vendor": 0.25,
+        "quantity": 0.35,
+        "unit_price": 0.2,
+        "tax_rate": 0.3
+      },
+      "fields": {
+        "po_number": "-9900",
+        "vendor": "Bleweve Components",
+        "quantity": 0,
+        "unit_price": 0.0,
+        "tax_rate": 0.0
+      }
+    },
+    {
+      "id": "demo-grn-clean",
+      "doc_type": "grn",
+      "status": "ready",
+      "reason": null,
+      "confidence": {
+        "grn_number": 0.95,
+        "po_number": 0.95,
+        "quantity_received": 0.95
+      },
+      "fields": {
+        "grn_number": "GRN-9900",
+        "po_number": "PO-9900",
+        "quantity_received": 40
+      }
+    },
+    {
+      "id": "demo-grn-garbled",
+      "doc_type": "grn",
+      "status": "unverified",
+      "reason": "low_confidence",
+      "confidence": {
+        "grn_number": 0.3,
+        "po_number": 0.25,
+        "quantity_received": 0.2
+      },
+      "fields": {
+        "grn_number": "__-9900",
+        "po_number": "__-9900",
+        "quantity_received": 0
+      }
+    }
+  ]
+}

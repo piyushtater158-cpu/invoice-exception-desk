@@ -38,7 +38,30 @@
   <div class="panel detail" style="margin-bottom:16px;">
     <strong>Your submission &mdash; {{ submit_result.doc_type | upper }} ({{ submit_result.submitted_filename }})</strong>
     <span class="chip {{ 'clean' if submit_result.status == 'ready' else 'manual_entry' }}">{{ submit_result.status | title }}{% if submit_result.reason %} &middot; {{ submit_result.reason.replace('_', ' ') }}{% endif %}</span>
-    <div class="note">{{ submit_result.detail if submit_result.merged else "Not merged into live state &mdash; confidence was too low to trust automatically." }}</div>
+
+    {% if submit_result.reason == 'confidence_unavailable' %}
+    <div class="note">Docling reported no confidence for this file format &mdash; only PDFs and images run
+      through its OCR/layout pipeline; other formats (DOCX, TXT, HTML, &hellip;) go through a path that never
+      measures confidence at all. Routed to <strong>unverified</strong> rather than assumed readable: a
+      confidence_unavailable result is never treated as "ready."</div>
+    {% elif submit_result.reason == 'low_confidence' %}
+    <div class="note">Not merged into live state &mdash; confidence was too low to trust automatically.</div>
+    {% elif submit_result.reason == 'parse_exception' %}
+    <div class="note">Not merged into live state &mdash; the extraction call itself failed.</div>
+    {% else %}
+    <div class="note">{{ submit_result.detail }}</div>
+    {% endif %}
+
+    {% if submit_result.confidence and submit_result.reason != 'confidence_unavailable' %}
+    <div class="note" style="margin-top:6px;">
+      Docling confidence &mdash; low {{ "%.2f"|format(submit_result.confidence.get('document', 0)) }}{% if submit_result.docling_mean_confidence is not none %} / mean {{ "%.2f"|format(submit_result.docling_mean_confidence) }}{% endif %}
+      (grade: {{ submit_result.docling_grade }}). This is Docling's own <code>ConfidenceReport</code> (OCR + layout
+      + parse + table quality), measured per page and averaged across the document &mdash; <strong>document-level,
+      not per-field</strong>; Docling does not report per-field confidence. Routing uses the low score (the
+      weakest sub-signal), not the mean.
+    </div>
+    {% endif %}
+
     {% if submit_result.fields %}
     <table style="margin:8px 0 6px;">
       <tbody>
@@ -53,7 +76,10 @@
 
   <h3>Sample documents</h3>
   <p class="hint">Four fixed samples (clean + garbled, one of each type) run through the same real pipeline at
-    every startup, so the routing behavior is always visible even before you submit anything.</p>
+    every startup, so the routing behavior is always visible even before you submit anything. Their per-field
+    bars below are <strong>simulated</strong> confidence from <code>ingestion_demo_cases.json</code> &mdash;
+    pre-registered text, not a Docling-converted file, and a different (genuinely per-field) signal than the
+    document-level number shown above for a real upload.</p>
   <div class="panel detail">
     {% for rec in records %}
     <div class="note" style="margin-bottom:12px;">
