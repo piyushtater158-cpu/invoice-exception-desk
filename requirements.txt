@@ -11,3 +11,14 @@ uvicorn[standard]==0.58.0
 jinja2==3.1.6
 python-multipart==0.0.37
 docling==2.159.1
+
+# CPU-only local model serving (llm_client.OpenVINOClient) -- the deployed
+# container's default extraction path (Dockerfile sets LLM_PROVIDER=openvino),
+# so no network call to an external model provider is required at runtime.
+# Unlike torch there's no CUDA variant to avoid: OpenVINO's CPU plugin ships
+# in the base package (~270MB total for both wheels, measured locally).
+openvino==2026.5.1
+openvino-genai==2026.5.1.0
+# Fetches the pre-converted model repo at build time (Dockerfile), the same
+# role docling-tools models download plays for Docling's weights.
+huggingface_hub==2.8.0

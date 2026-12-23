@@ -72,12 +72,29 @@ export LOCAL_MODEL="phi4-mini"   # verified on this machine's Arc iGPU: 100% GPU
 uvicorn app:app --reload
 
 # Option A2: local NPU mode, Intel AI Boost via OpenVINO
+# openvino/openvino-genai are core dependencies now (the Cloud Run deploy's
+# own default provider, see Option A3), so no extra install step here --
+# pip install -e ".[dev]" above already pulled them in.
 # Needs an OpenVINO IR directory whose INT4 layout the NPU compiler accepts
 # (symmetric INT4, not the official Qwen3.5 NF4/ASYM exports on this NPU 3720).
-pip install -e ".[npu]"
 export LLM_PROVIDER=openvino
 export LOCAL_DEVICE=NPU
 export LOCAL_MODEL="models/openvino/Qwen2.5-Coder-1.5B-Instruct-int4-cw-ov"   # smallest overall passer, runs on Intel AI Boost
+uvicorn app:app --reload
+
+# Option A3: local CPU mode, no GPU/NPU/network required -- this is the
+# deployed Cloud Run container's actual default (Dockerfile sets these same
+# two env vars), so a real submission never calls an external model.
+# Measured on this machine (Intel Core Ultra 5 225H, CPU only): 100% parse,
+# 1.00 extraction, 14/14 match, 1.00 explanation quality, p50 4.98s / p95
+# 6.50s (eval_results/20261223-214501.md) -- on par with the GPU-based
+# phi4-mini result above, not the 30-90s a generic CPU-inference estimate
+# would suggest. Cloud Run's own 2-vCPU number is confirmed separately below
+# (Deployment section), since cloud vCPUs aren't the same silicon as this
+# machine's.
+export LLM_PROVIDER=openvino
+export LOCAL_DEVICE=CPU
+export LOCAL_MODEL="models/openvino/Phi-4-mini-instruct-int4-gq-ov"
 uvicorn app:app --reload
 
 # Option B: live mode, real OpenRouter calls
@@ -275,27 +292,72 @@ gcloud auth login
 gcloud config set project YOUR_PROJECT_ID
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com
 
-# Key goes in Secret Manager, never --set-env-vars (visible via `describe`)
-printf '%s' "sk-or-..." | gcloud secrets create openrouter-api-key --data-file=-
-
-# Mandatory first: bake the snapshot with a real key, then commit it
+# Mandatory first: bake the snapshot with a real key, then commit it. This is
+# the ONLY place OPENROUTER_API_KEY is still used -- the deployed container
+# itself needs no Secret Manager binding at all (see "CPU-only, no external
+# model routing" below).
 python seed_snapshot.py --write
 
 gcloud run deploy invoice-exception-desk \
   --source . \
   --region=us-central1 \
   --allow-unauthenticated \
-  --memory=4Gi --cpu=2 \
+  --memory=8Gi --cpu=2 \
   --min-instances=0 --max-instances=2 --concurrency=8 \
-  --timeout=600 --cpu-boost \
-  --set-env-vars=LLM_PROVIDER=openrouter,EVAL_MODEL=openai/gpt-4o-mini \
-  --set-secrets=OPENROUTER_API_KEY=openrouter-api-key:latest
+  --timeout=600 --cpu-boost
 ```
 
-No `--no-cpu-throttling` (nothing runs outside request handling once seeding
-is snapshot-based — it would only bill idle CPU against the scale-to-zero
+No `--set-env-vars` / `--set-secrets`: the Dockerfile's own `ENV` defaults
+(`LLM_PROVIDER=openvino`, `LOCAL_DEVICE=CPU`, `LOCAL_MODEL=/opt/models/
+phi4-mini-ov`) are the deployed production config — passing
+`--set-env-vars=LLM_PROVIDER=openrouter,...` here would silently override
+them back to the external provider this change exists to remove. No
+`--no-cpu-throttling` (nothing runs outside request handling once seeding is
+snapshot-based — it would only bill idle CPU against the scale-to-zero
 choice). No `--min-instances=1` (the snapshot already makes a cold start
 cheap enough that paying to stay warm isn't needed).
+
+### CPU-only, no external model routing
+
+A real `/documents/submit` upload is extracted entirely in-process by
+`llm_client.OpenVINOClient` running `OpenVINO/Phi-4-mini-instruct-int4-gq-ov`
+(baked into the image at build time, `Dockerfile`'s `huggingface_hub.
+snapshot_download` step) — never routed to OpenRouter or any other external
+model provider. `--memory` moved from 4Gi to **8Gi** for this: measured
+locally (Intel Core Ultra 5 225H, in-process, same libraries the container
+runs), the OpenVINO pipeline alone peaks at **~4.64GB RSS** after model
+load + first inference (model load: ~2.5GB; a further ~2.1GB during the
+first generate call, for KV-cache/activation buffers — stable after that,
+confirmed by a second call showing no further growth). That's before
+Docling's own torch/rapidocr pipeline is counted in the same process, which
+is why 4Gi (the figure that worked for Docling alone) wasn't going to hold.
+
+**Measured on the real redeploy (2026-12-23), not assumed from the local
+probe alone:**
+- Revision `invoice-exception-desk-00004-vws`, confirmed via `gcloud run
+  services describe` to carry **no env vars at all** — the Dockerfile's
+  `ENV` defaults are genuinely in control, not an env var simply set to the
+  same value. The mode banner reads "Local mode — phi4-mini-ov on CPU."
+- First real upload after this redeploy (cold: model load + compile +
+  first generate, on top of Docling's own cold import): **~144s**. Slower
+  than the pre-this-change ~55s figure below, as expected — there are now
+  two models' worth of one-time load cost instead of one.
+- Every real upload after that on the same warm instance: **~22-24s**
+  (two consecutive real submissions: 22.6s, 24.5s) — all three test
+  submissions extracted every field correctly (vendor, invoice number,
+  date, PO reference, quantity, unit price, tax rate all exact matches
+  against the real input text). Notably slower than this machine's local
+  p50 of 4.98s for the same model — Cloud Run's 2 vCPU is evidently weaker
+  or more throttled for this workload than a dedicated Ultra 5 225H core;
+  reported honestly rather than assumed to carry over from the local
+  number, which is exactly why this step existed.
+- 8Gi held with zero OOM: `gcloud logging read` over the test window shows
+  **zero ERROR-severity entries** and no crash/restart.
+- Confirmed no external model routing: the only log lines mentioning
+  "openrouter" are Cloud Run's own historical audit-log snapshots of the
+  *previous* revisions' now-removed config (`OPENROUTER_API_KEY` env/secret
+  names) — there is no live request to `openrouter.ai` in the logs, and
+  there's no key bound to the service for that path to use even if selected.
 
 **Live:** https://invoice-exception-desk-uqsdbxdsmq-uc.a.run.app
 

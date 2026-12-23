@@ -362,6 +362,28 @@ def test_openvino_provider_selects_npu_client(monkeypatch):
     assert llm.model.endswith("TinyLlama-1.1B-Chat-v1.0-int4-ov")
 
 
+def test_openvino_provider_selects_cpu_client(monkeypatch):
+    # Regression test for the Dockerfile's production default (LLM_PROVIDER=
+    # openvino, LOCAL_DEVICE=CPU, LOCAL_MODEL=/opt/models/phi4-mini-ov) --
+    # this device value was never exercised anywhere before (only NPU, in
+    # test_openvino_provider_selects_npu_client above). Confirms the
+    # resolver passes LOCAL_DEVICE=CPU through unchanged; the resolver
+    # itself needed no code change for this (app.py:80-86), only the
+    # Dockerfile's env defaults did.
+    monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
+    monkeypatch.setenv("LLM_PROVIDER", "openvino")
+    monkeypatch.setenv("LOCAL_MODEL", "models/openvino/Phi-4-mini-instruct-int4-gq-ov")
+    monkeypatch.setenv("LOCAL_DEVICE", "CPU")
+    monkeypatch.delenv("DEMO_FIXTURE_MODE", raising=False)
+    import app as app_module
+
+    llm, mode, model = app_module._build_llm_and_mode()
+    assert mode == "local"
+    assert "CPU" in model
+    assert llm.device == "CPU"
+    assert llm.model.endswith("Phi-4-mini-instruct-int4-gq-ov")
+
+
 def test_unknown_llm_provider_raises(monkeypatch):
     monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
     monkeypatch.setenv("LLM_PROVIDER", "not-a-provider")
