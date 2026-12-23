@@ -117,7 +117,7 @@ silently default to the tiniest model.
 pytest
 ```
 
-184 tests, TDD throughout (red confirmed before every implementation). One
+221 tests, TDD throughout (red confirmed before every implementation). One
 test is skipped unless `OPENROUTER_API_KEY` is set — it's a real network call
 against OpenRouter, written honestly as a skip rather than mocked to look
 like it passed:
@@ -211,10 +211,22 @@ this app. This is a deliberate extension of the no-auth posture (D3): an
 unauthenticated, unlisted-URL app now has a write surface that can alter live
 match outcomes, accepted explicitly after the tradeoff was raised.
 
-Confidence for a real upload is a **heuristic** (how much readable text
-Docling actually recovered — longer output scores higher), not Docling's real
-per-field OCR confidence score. Labeled as such in the UI and here, not
-presented as more rigorous than it is; see Known Gaps.
+Confidence for a real upload is Docling's own `ConfidenceReport.low_score` —
+the weakest of its OCR/layout/parse/table sub-scores, averaged across pages
+(the conservative choice: a false "ready" risks posting a wrong number into
+a live three-way match, a false "unverified" costs one human glance). This is
+**document-level, never per-field** — Docling has no mechanism that maps a
+score back to "this is the amount field," so the upload panel shows one
+honest number, not a dict dressed up to look per-field. Non-PDF/image
+formats (DOCX, TXT, HTML, …) run through Docling's `SimplePipeline`, which
+populates no confidence at all — that case is reported as "unmeasured" and
+routed to **unverified** explicitly, never defaulted to "ready" because a
+NaN comparison happened to come back false. A short-but-clearly-OCR'd scan
+(verified by hand: 3 characters, read with 0.87 recognition confidence) is
+separately capped to 0 — Docling's score measures how clearly what it found
+was read, never how much was found, so "not enough content to extract from"
+needs its own check. Labeled as such in the UI and here, not presented as
+more rigorous than it is; see Known Gaps.
 
 Fixture mode can only recognize the golden-set's pre-registered prompts, so a
 real submission there always comes back unverified — submitting a real
@@ -256,10 +268,13 @@ human on this project, not something done from here.
   submitted document (`/documents`) goes through real Docling conversion.
   The seeded golden set is intentionally left alone so the documented
   "15 invoices" figure and existing test suite stay stable.
-- Real-upload confidence (`/documents/submit`) is a heuristic (how much text
-  Docling recovered), not Docling's real per-field OCR confidence score — see
-  "Document intake" above. The 15-invoice seed's `simulated_confidence`
-  remains a stand-in for the same reason it always was.
+- Real-upload confidence (`/documents/submit`) is Docling's real
+  `ConfidenceReport.low_score`, but it is **document-level, never per-field**
+  — Docling has no field-to-score mapping at all, so there is no way to show
+  "the amount field was read at 0.6 confidence" for a real upload, only "this
+  document was read at 0.6 confidence." The 15-invoice seed's
+  `simulated_confidence` remains per-field and simulated for that reason —
+  see "Document intake" above.
 - Extraction accuracy and explanation-quality scorecard figures are real in
   local Ollama mode, local OpenVINO NPU mode, and OpenRouter live mode; fixture mode shows
   "not computed"/"not yet computed," never a faked number — fixture mode

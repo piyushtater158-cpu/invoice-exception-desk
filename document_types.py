@@ -101,14 +101,32 @@ DOCUMENT_TYPES: dict[str, DocumentTypeConfig] = {
 }
 
 
-def ingest_and_merge(doc_type: str, raw_text: str, llm, confidence: dict[str, float], app_state) -> dict:
+def ingest_and_merge(
+    doc_type: str,
+    raw_text: str,
+    llm,
+    confidence: dict[str, float],
+    app_state,
+    confidence_unavailable: bool = False,
+) -> dict:
     """Ingests raw_text (already Docling-converted by the caller) as doc_type,
     and merges a "ready" result into live state. Returns a display-ready
     record for the /documents page: status, reason, confidence, fields, and
-    whether/how it merged."""
+    whether/how it merged.
+
+    confidence_unavailable forces "unverified" regardless of `confidence` --
+    see ingest_with_routing's docstring. Passed through, not defaulted here,
+    so a caller that measured nothing (e.g. a non-PDF/image upload) can't
+    accidentally merge on a fabricated number."""
     config = DOCUMENT_TYPES[doc_type]
     result = ingest_with_routing(
-        raw_text, llm, config.schema, config.system_prompt, confidence, required_fields=config.required_fields
+        raw_text,
+        llm,
+        config.schema,
+        config.system_prompt,
+        confidence,
+        required_fields=config.required_fields,
+        confidence_unavailable=confidence_unavailable,
     )
 
     record = {
@@ -121,8 +139,21 @@ def ingest_and_merge(doc_type: str, raw_text: str, llm, confidence: dict[str, fl
     }
 
     if result.status == "ready":
+        # Stamp the ingestion confidence onto the merged model itself, not
+        # just the display record above -- otherwise it never reaches
+        # match.py's PO_UNVERIFIED/GRN_UNVERIFIED gate (match.py:111,122),
+        # which reads PurchaseOrder.confidence/GoodsReceipt.confidence, not
+        # this function's local `result.confidence`. Without this, a PO/GRN
+        # that merely cleared ingest_with_routing's threshold is stored with
+        # confidence=None -- "fully trusted (D5)" -- regardless of how it
+        # actually scored, and the gate can never fire for a real upload.
+        # Only applies to schemas that have a confidence field (PO/GRN);
+        # InvoiceFields has none, so this is a no-op for invoices.
+        fields_to_merge = result.fields
+        if "confidence" in type(result.fields).model_fields:
+            fields_to_merge = result.fields.model_copy(update={"confidence": result.confidence})
         merge_kwargs = {"llm": llm} if config.needs_llm_for_merge else {}
-        merge_info = config.merge_fn(result.fields, app_state, **merge_kwargs)
+        merge_info = config.merge_fn(fields_to_merge, app_state, **merge_kwargs)
         record.update(merge_info)
 
     return record

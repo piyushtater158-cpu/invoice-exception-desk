@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from docling_adapter import DocumentConversionError, convert_document_to_text
+from docling_adapter import DocumentConversionError, convert_document
 from document_types import DOCUMENT_TYPES, ingest_and_merge
 from env_loader import load_project_env
 from golden_set import load_golden_cases, load_purchase_orders, load_goods_receipts, load_seed_audit_log
@@ -313,20 +313,33 @@ async def submit_document(request: Request, doc_type: str = Form(...), file: Upl
             tmp_path = tmp.name
 
         try:
-            raw_text = convert_document_to_text(tmp_path)
+            converted = convert_document(tmp_path)
         except DocumentConversionError as e:
             submit_error = f"Could not read {file.filename!r}: {e}"
         else:
-            # Heuristic confidence (not Docling's real per-field OCR score --
-            # see README Known Gaps): a rough proxy on how much readable text
-            # Docling actually recovered from the file.
-            confidence_value = 0.9 if len(raw_text.strip()) > 20 else 0.3
-            required = DOCUMENT_TYPES[doc_type].required_fields
-            confidence = {f: confidence_value for f in required}
+            # Real Docling confidence (ConfidenceReport.low_score) -- a
+            # document-level quality signal, never per-field (Docling has no
+            # field-to-score mapping; see docling_adapter's module docstring).
+            # One honest key, not a fan-out across required_fields pretending
+            # to be per-field. confidence is None when Docling measured
+            # nothing for this format (e.g. DOCX/TXT go through
+            # SimplePipeline, which never populates ConfidenceReport) --
+            # that case must route to "unverified", never default to "ready"
+            # just because `average < threshold` is vacuously false on a
+            # placeholder number.
+            unavailable = converted.confidence is None
+            confidence = {"document": converted.confidence if not unavailable else 0.0}
             submit_result = ingest_and_merge(
-                doc_type, raw_text, llm=app.state.llm, confidence=confidence, app_state=app.state
+                doc_type,
+                converted.text,
+                llm=app.state.llm,
+                confidence=confidence,
+                app_state=app.state,
+                confidence_unavailable=unavailable,
             )
             submit_result["submitted_filename"] = file.filename
+            submit_result["docling_mean_confidence"] = converted.mean_confidence
+            submit_result["docling_grade"] = converted.grade
     finally:
         if tmp_path:
             Path(tmp_path).unlink(missing_ok=True)

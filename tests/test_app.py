@@ -235,10 +235,12 @@ def test_submit_document_rejects_unknown_doc_type(client):
 
 def test_submit_document_real_text_file_shows_a_result_not_a_crash(client):
     # Fixture mode's FixtureLLMClient only recognizes pre-registered golden
-    # prompts, so a genuinely new uploaded document always comes back
-    # "unverified" here -- real submission is a live/local-mode feature. The
-    # point of this test is that it degrades honestly (200, a shown result),
-    # never a 500.
+    # prompts, so a genuinely new uploaded document's extraction call itself
+    # fails here ("parse_exception") before confidence is ever consulted --
+    # real submission is a live/local-mode feature. The point of this test
+    # is that it degrades honestly (200, a shown result), never a 500. The
+    # confidence_unavailable path specifically is covered by the next test,
+    # with a real LLM client standing in so extraction succeeds.
     response = client.post(
         "/documents/submit",
         data={"doc_type": "po"},
@@ -246,6 +248,36 @@ def test_submit_document_real_text_file_shows_a_result_not_a_crash(client):
     )
     assert response.status_code == 200
     assert "unverified" in response.text.lower()
+    assert "parse exception" in response.text.lower()
+
+
+def test_submit_document_non_pdf_upload_is_unverified_for_confidence_unavailable_not_parse_failure(client):
+    # Same .txt upload, but with extraction forced to succeed (a real LLM
+    # client standing in for FixtureLLMClient's unknown-prompt failure) --
+    # isolates the actual behavior under test: Docling's SimplePipeline
+    # (DOCX/TXT/HTML/...) never populates ConfidenceReport, so this format
+    # must come back unverified/confidence_unavailable on its own, not
+    # merely because fixture mode didn't recognize the prompt.
+    import json
+
+    from llm_client import FakeLLMClient
+
+    import app as app_module
+
+    app_module.app.state.llm = FakeLLMClient(
+        response=json.dumps(
+            {"po_number": "PO-UPLOAD-02", "vendor": "Upload Test", "quantity": 1, "unit_price": 1.0, "tax_rate": 0.0}
+        )
+    )
+    response = client.post(
+        "/documents/submit",
+        data={"doc_type": "po"},
+        files={"file": ("new_po.txt", b"PURCHASE ORDER\nPO Number: PO-UPLOAD-02\nVendor: Upload Test\n", "text/plain")},
+    )
+    assert response.status_code == 200
+    assert "unverified" in response.text.lower()
+    assert "confidence_unavailable" in response.text.lower() or "confidence unavailable" in response.text.lower()
+    assert "PO-UPLOAD-02" not in app_module.app.state.pos
 
 
 def test_submit_document_corrupt_file_shows_a_clear_error_not_a_crash(client):
