@@ -47,6 +47,8 @@
 <div class="mode-banner">
   {% if mode == "live" %}
     <span class="pill live">Live mode &mdash; {{ model_name }}</span>
+  {% elif mode == "local" and is_local_phi4 %}
+    <span class="pill live">Committed mode &mdash; {{ model_name }}</span>
   {% elif mode == "local" %}
     <span class="pill live">Local mode &mdash; {{ model_name }}</span>
   {% else %}

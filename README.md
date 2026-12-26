@@ -9,15 +9,17 @@ anywhere in the app.
 
 ## Reading the project
 
-- [`DESIGN.md`](DESIGN.md) — the approved design doc: problem statement,
-  premises, decisions (D1-D6), Next Steps, and the CEO/design/eng review
-  concerns that shaped the build. `TODOS.md` cites this by "Next Steps #N."
-- [`STAKEHOLDER_SUMMARY.md`](STAKEHOLDER_SUMMARY.md) — the plain-language
-  one-pager written for the hiring panel specifically, not a developer.
-- [`STATE_MACHINES.md`](STATE_MACHINES.md) — the 4 state machines this
-  system implements, written before the code that implements them.
-- [`TODOS.md`](TODOS.md) — open items, honestly tracked, not silently
-  dropped.
+- [`docs/DESIGN.md`](docs/DESIGN.md) — the approved design doc: problem
+  statement, premises, decisions (D1-D6), Next Steps, and the CEO/design/eng
+  review concerns that shaped the build. `docs/TODOS.md` cites this by
+  "Next Steps #N."
+- [`docs/STAKEHOLDER_SUMMARY.md`](docs/STAKEHOLDER_SUMMARY.md) — the
+  plain-language one-pager written for the hiring panel specifically, not a
+  developer.
+- [`docs/STATE_MACHINES.md`](docs/STATE_MACHINES.md) — the 4 state machines
+  this system implements, written before the code that implements them.
+- [`docs/TODOS.md`](docs/TODOS.md) — open items, honestly tracked, not
+  silently dropped.
 - [`prompts/CHANGELOG.md`](prompts/CHANGELOG.md) — the real v1-to-v2 prompt
   iteration story (a genuine defect found and fixed, not a synthetic one).
 
@@ -124,8 +126,8 @@ The sweep CLI reuses those scorers, freezes the judge on `qwen3.5:4b`, and
 picks the smallest download that meets the bars:
 
 ```bash
-python eval_local.py --pull
-python eval_local.py --include-npu
+python -m evaluation.eval_local --pull
+python -m evaluation.eval_local --include-npu
 ```
 
 `--include-npu` scores OpenVINO IR models on Intel AI Boost. Ollama cannot
@@ -155,31 +157,43 @@ like it passed:
 
 ```bash
 export OPENROUTER_API_KEY="sk-or-..."
-pytest tests/test_llm_client.py -k real_call -v
+pytest tests/llm/test_llm_client.py -k real_call -v
 ```
 
 ## Architecture
 
 ```
-golden_cases.json  ->  extraction.py  ->  match.py  ->  explainer.py  ->  pipeline.py
-(15 test invoices)     (LLM extracts      (code decides   (LLM writes      (orchestrates
-                         7 fields,          clean/flagged,  a plain-        all of the above,
-                         Docling-style       never the       English note    stores results via
-                         confidence          model)          on a flag)      storage.py)
-                         routing)
-                                                                                   |
-                                                                                   v
-                                                                              storage.py
-                                                                          (sole owner of
-                                                                       .data/invoices.json,
-                                                                       .data/audit_log.json)
-                                                                                   |
-                                                                                   v
-                                                                                app.py
-                                                                       (FastAPI review UI:
-                                                                        /queue, /invoice/{id},
-                                                                        /scorecard, /runbook)
+fixtures/golden_cases.json  ->  core/extraction.py  ->  core/match.py  ->  core/explainer.py  ->  core/pipeline.py
+(15 test invoices)              (LLM extracts            (code decides     (LLM writes          (orchestrates
+                                  7 fields,                clean/flagged,   a plain-             all of the above,
+                                  Docling-style             never the        English note         stores results via
+                                  confidence                model)           on a flag)           core/storage.py)
+                                  routing)
+                                                                                                          |
+                                                                                                          v
+                                                                                                    core/storage.py
+                                                                                                (sole owner of
+                                                                                             .data/invoices.json,
+                                                                                             .data/audit_log.json)
+                                                                                                          |
+                                                                                                          v
+                                                                                                       app.py
+                                                                                             (FastAPI review UI:
+                                                                                              /queue, /invoice/{id},
+                                                                                              /scorecard, /runbook)
 ```
+
+Package layout: `core/` — business rules (extraction, match, explainer,
+storage, pipeline). `ingestion/` — turning a real uploaded document into the
+pipeline (Docling conversion, the shared ingest→confidence→route logic, the
+doc-type registry, the `/documents` demo). `llm/` — model serving and the
+prompt/response plumbing around it. `evaluation/` — offline scoring, the
+benchmark CLI, and the golden dataset. `config/` — startup-time configuration
+and the deploy-time snapshot seeder. `app.py` and `paths.py` stay at the repo
+root: `app.py` is the `uvicorn app:app` entrypoint the Dockerfile's `CMD`
+names, and `paths.py` is the single place every other module gets its
+repo-relative paths (`prompts/`, `fixtures/`, `templates/`, `static/`, …)
+from — no module computes its own `Path(__file__).resolve().parent` anymore.
 
 Single-source-of-truth schema (never hand-copied): `InvoiceFields` in
 `extraction.py` and `ExceptionType`/`PurchaseOrder`/`GoodsReceipt` in
@@ -296,7 +310,7 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com secretmanage
 # the ONLY place OPENROUTER_API_KEY is still used -- the deployed container
 # itself needs no Secret Manager binding at all (see "CPU-only, no external
 # model routing" below).
-python seed_snapshot.py --write
+python -m config.seed_snapshot --write
 
 gcloud run deploy invoice-exception-desk \
   --source . \
@@ -337,7 +351,10 @@ probe alone:**
 - Revision `invoice-exception-desk-00004-vws`, confirmed via `gcloud run
   services describe` to carry **no env vars at all** — the Dockerfile's
   `ENV` defaults are genuinely in control, not an env var simply set to the
-  same value. The mode banner reads "Local mode — phi4-mini-ov on CPU."
+  same value. The mode banner read "Local mode — phi4-mini-ov on CPU" on
+  this date; a local Phi-4 model now reads "Committed mode" instead, since
+  it's the exact family baked into the image and committed into
+  `seed_snapshot.json` — every other local model still reads "Local mode."
 - First real upload after this redeploy (cold: model load + compile +
   first generate, on top of Docling's own cold import): **~144s**. Slower
   than the pre-this-change ~55s figure below, as expected — there are now

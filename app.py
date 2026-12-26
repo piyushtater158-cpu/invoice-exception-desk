@@ -28,20 +28,20 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from docling_adapter import DocumentConversionError, convert_document
-from document_types import DOCUMENT_TYPES, ingest_and_merge
-from env_loader import load_project_env
-from golden_set import load_golden_cases, load_purchase_orders, load_goods_receipts, load_seed_audit_log
-from ingestion_demo import build_demo_fixture_responses, run_demo_ingestion
-from llm_client import OpenRouterClient, FixtureLLMClient, OllamaClient, OpenVINOClient, OLLAMA_BASE_URL
-from match import PRICE_TOLERANCE_PCT, TAX_TOLERANCE_PP
-from pipeline import seed_all, build_fixture_responses
-import seed_snapshot
-from storage import Storage
+from config import seed_snapshot
+from config.env_loader import load_project_env
+from core.match import PRICE_TOLERANCE_PCT, TAX_TOLERANCE_PP
+from core.pipeline import seed_all, build_fixture_responses
+from core.storage import Storage
+from evaluation.golden_set import load_golden_cases, load_purchase_orders, load_goods_receipts, load_seed_audit_log
+from ingestion.docling_adapter import DocumentConversionError, convert_document
+from ingestion.document_types import DOCUMENT_TYPES, ingest_and_merge
+from ingestion.ingestion_demo import build_demo_fixture_responses, run_demo_ingestion
+from llm.llm_client import OpenRouterClient, FixtureLLMClient, OllamaClient, OpenVINOClient, OLLAMA_BASE_URL
+from paths import PROJECT_ROOT, TEMPLATES_DIR, STATIC_DIR, RUNTIME_STATE_DIR
 
-ROOT = Path(__file__).resolve().parent
-templates = Jinja2Templates(directory=str(ROOT / "templates"))
-load_project_env(ROOT)
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+load_project_env(PROJECT_ROOT)
 
 ALLOWED_ACTIONS = {
     "flagged": {"approve", "reject", "comment"},
@@ -66,6 +66,20 @@ def _build_fixture_llm() -> FixtureLLMClient:
     return FixtureLLMClient(responses=responses)
 
 
+def _is_local_phi4(model_name: str | None) -> bool:
+    """True when a local provider (Ollama or OpenVINO) is actually running a
+    Phi-4 variant -- the exact family baked into the Cloud Run image
+    (Dockerfile's LOCAL_MODEL=/opt/models/phi4-mini-ov, name "phi4-mini-ov")
+    and committed into seed_snapshot.json. Matches that bare container dir
+    name, the full HuggingFace export name used in local dev
+    ("Phi-4-mini-instruct-int4-gq-ov"), and Ollama's "phi4-mini" tag --
+    never a different-family local model, which keeps showing "Local mode"."""
+    if not model_name:
+        return False
+    normalized = model_name.lower().replace("-", "").replace(" ", "")
+    return "phi4" in normalized
+
+
 def _build_llm_and_mode():
     """Decide which LLM client to run with. LLM_PROVIDER is explicit when set.
     DEMO_FIXTURE_MODE remains an explicit opt-in. A missing provider never
@@ -81,7 +95,7 @@ def _build_llm_and_mode():
         model = os.environ.get("LOCAL_MODEL") or OPENVINO_MODEL_DEFAULT
         model_path = Path(model)
         if not model_path.is_absolute():
-            model_path = ROOT / model_path
+            model_path = PROJECT_ROOT / model_path
         device = os.environ.get("LOCAL_DEVICE") or OPENVINO_DEVICE_DEFAULT
         return OpenVINOClient(model=str(model_path), device=device), "local", f"{model_path.name} on {device}"
 
@@ -119,11 +133,11 @@ def _build_llm_and_mode():
 
 def _build_app() -> FastAPI:
     fastapi_app = FastAPI(title="Invoice Exception Desk")
-    fastapi_app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
+    fastapi_app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     llm, mode, model_name = _build_llm_and_mode()
 
-    data_dir = ROOT / ".data"
+    data_dir = RUNTIME_STATE_DIR
     data_dir.mkdir(exist_ok=True)
     storage = Storage(invoices_path=data_dir / "invoices.json", audit_log_path=data_dir / "audit_log.json")
 
@@ -213,6 +227,7 @@ def _base_context() -> dict:
     return {
         "mode": app.state.mode,
         "model_name": app.state.model_name,
+        "is_local_phi4": app.state.mode == "local" and _is_local_phi4(app.state.model_name),
         "seed_source": app.state.seed_source,
         "snapshot_meta": app.state.snapshot_meta,
         "snapshot_stale_reason": app.state.snapshot_stale_reason,
@@ -293,7 +308,7 @@ def scorecard(request: Request):
 
     extraction_accuracy = None
     if app.state.mode in ("live", "local"):
-        from eval_prompts import score_extraction_accuracy
+        from evaluation.eval_prompts import score_extraction_accuracy
 
         cases = {c.id: c for c in load_golden_cases()}
         scores = []
