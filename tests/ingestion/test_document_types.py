@@ -149,7 +149,7 @@ def test_merged_po_confidence_actually_reaches_the_three_way_match_gate(tmp_path
         "po_reference": "PO-NEW-04", "quantity": 5, "unit_price": 10.0, "tax_rate": 18.0,
     })
     confidence = {f: 0.9 for f in ("vendor", "invoice_number", "invoice_date", "po_reference", "quantity", "unit_price", "tax_rate")}
-    result = ingest_and_merge("invoice", "raw invoice text", llm=FakeLLMClient(response=invoice_response), confidence=confidence, app_state=app_state)
+    ingest_and_merge("invoice", "raw invoice text", llm=FakeLLMClient(response=invoice_response), confidence=confidence, app_state=app_state)
 
     invoices = app_state.storage.list_invoices()
     submitted = next(inv for inv in invoices if inv["invoice_number"] == "INV-SUBMIT-03")
