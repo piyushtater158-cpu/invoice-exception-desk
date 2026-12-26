@@ -156,13 +156,12 @@ def test_hard_eval_cases_keep_seven_field_ground_truth():
         assert "Vendor:" not in case.raw_text
 
 
-def test_load_project_env_sets_missing_keys_and_openrouter_alias(tmp_path):
+def test_load_project_env_sets_missing_keys_from_the_dotenv_file(tmp_path):
     env_file = tmp_path / ".env"
-    env_file.write_text("open_router_api_key=alias-key\nLOCAL_MODEL=qwen3.5:2b\n", encoding="utf-8")
+    env_file.write_text("LOCAL_MODEL=qwen3.5:2b\n", encoding="utf-8")
     environ = {}
     load_project_env(root=tmp_path, environ=environ)
     assert environ["LOCAL_MODEL"] == "qwen3.5:2b"
-    assert environ["OPENROUTER_API_KEY"] == "alias-key"
 
 
 def test_load_project_env_does_not_override_existing_values(tmp_path):

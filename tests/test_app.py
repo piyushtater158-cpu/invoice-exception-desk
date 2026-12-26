@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 def client(monkeypatch):
     monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
     monkeypatch.setenv("DEMO_FIXTURE_MODE", "1")
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     import importlib
     import app as app_module
@@ -317,24 +316,27 @@ def test_no_startup_error_without_key_when_fixture_mode_set(client):
     assert client.get("/queue").status_code == 200
 
 
-def test_startup_raises_clearly_with_neither_key_nor_fixture_mode(monkeypatch):
+def test_no_explicit_provider_defaults_to_local_openvino_phi4(monkeypatch):
+    # No LLM_PROVIDER, no DEMO_FIXTURE_MODE: there is no external-routing
+    # path left to fall back to, so the system runs the local model by
+    # default. Calls _build_llm_and_mode() directly (never _build_app()/
+    # TestClient here) -- OpenVINOClient's model load is lazy, deferred to
+    # its first complete() call, so constructing it is cheap and never
+    # actually loads the real Phi-4 weights in this test.
     monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("DEMO_FIXTURE_MODE", raising=False)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
-    import importlib
     import app as app_module
 
-    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY|DEMO_FIXTURE_MODE|LLM_PROVIDER"):
-        importlib.reload(app_module)
-        with TestClient(app_module.app):
-            pass
+    llm, mode, model = app_module._build_llm_and_mode()
+    assert mode == "local"
+    assert "phi4" in model.lower().replace("-", "")
+    assert llm.device == "CPU"
 
 
-def test_ollama_provider_wins_even_when_openrouter_key_is_present(monkeypatch):
+def test_explicit_ollama_provider_is_used(monkeypatch):
     monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
     monkeypatch.setenv("LLM_PROVIDER", "ollama")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test-not-used")
     monkeypatch.setenv("LOCAL_MODEL", "qwen3.5:0.8b")
     monkeypatch.delenv("DEMO_FIXTURE_MODE", raising=False)
     import app as app_module

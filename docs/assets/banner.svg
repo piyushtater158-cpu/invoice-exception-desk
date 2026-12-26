@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-labelledby="bannerTitle">
+  <title id="bannerTitle">Invoice Exception Desk</title>
+  <!-- Decorative geometric mark only, reused from templates/base.html, no
+       trademarked logo referenced or implied. Palette matches the running
+       app's own header exactly (static/style.css ford-blue/ford-blue-dark). -->
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00338d"/>
+      <stop offset="100%" stop-color="#001233"/>
+    </linearGradient>
+    <linearGradient id="markLit" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f2f7ff"/>
+      <stop offset="100%" stop-color="#9cc0f5"/>
+    </linearGradient>
+    <linearGradient id="markMid" x1="0%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#3d85e8"/>
+      <stop offset="100%" stop-color="#0062cc"/>
+    </linearGradient>
+    <linearGradient id="markDeep" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#001a4a"/>
+      <stop offset="100%" stop-color="#00338d"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#ffffff" stroke-width="1" opacity="0.05"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="300" fill="url(#bgGrad)"/>
+  <rect width="1200" height="300" fill="url(#grid)"/>
+
+  <!-- Faceted gem mark, scaled from the real 32x32 viewBox used in templates/base.html -->
+  <g transform="translate(70, 90) scale(3.75)">
+    <path d="M16 2.6 L29.4 16 L16 29.4 L2.6 16 Z" fill="url(#markDeep)"/>
+    <path d="M16 2.6 L29.4 16 L16 16.4 Z" fill="url(#markMid)"/>
+    <path d="M16 2.6 L2.6 16 L16 16.4 Z" fill="url(#markLit)"/>
+    <path d="M16 2.6 L29.4 16 L16 29.4 L2.6 16 Z" fill="none"
+          stroke="rgba(255,255,255,.5)" stroke-width="0.6" stroke-linejoin="round"/>
+    <path d="M16 8.6 L23.4 16 L16 23.4 L8.6 16 Z" fill="none"
+          stroke="rgba(255,255,255,.3)" stroke-width="0.45" stroke-linejoin="round"/>
+  </g>
+
+  <text x="250" y="128" font-family="'Segoe UI', Helvetica, Arial, sans-serif"
+        font-size="56" font-weight="700" fill="#ffffff" letter-spacing="-0.5">
+    Invoice Exception Desk
+  </text>
+  <text x="252" y="168" font-family="'Segoe UI', Helvetica, Arial, sans-serif"
+        font-size="24" font-weight="400" fill="#bcd3f7">
+    The AI extracts. Deterministic code decides.
+  </text>
+
+  <!-- Real pipeline, not a slogan: Docling, then Phi-4-mini (local, zero
+       external calls in production), then a fixed-priority match engine. -->
+  <g font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace"
+     font-size="14" font-weight="600" letter-spacing="1.5">
+    <text x="252" y="222" fill="#7fb2f5">DOCLING OCR</text>
+    <text x="406" y="222" fill="#5a7ba8">&#8594;</text>
+    <text x="432" y="222" fill="#7fb2f5">PHI-4-MINI (LOCAL)</text>
+    <text x="653" y="222" fill="#5a7ba8">&#8594;</text>
+    <text x="679" y="222" fill="#7fb2f5">DETERMINISTIC MATCH</text>
+  </g>
+
+  <g font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace"
+     font-size="13" font-weight="500" letter-spacing="1" fill="#6f90c2">
+    <text x="252" y="260">ZERO EXTERNAL API CALLS IN PRODUCTION</text>
+    <text x="700" y="260">CLOUD RUN &#183; SCALE-TO-ZERO</text>
+  </g>
+</svg>

@@ -3,15 +3,15 @@ the document-intake demo records into seed_snapshot.json.
 
 Why this exists: on Cloud Run with scale-to-zero, every cold start would
 otherwise re-run the full live pipeline (extraction + explainer + judge LLM
-calls against all 15 invoices, measured at ~110s+) and re-spend real
-OpenRouter credits -- and CPU is throttled outside request handling, so a
-background-task seed can't reliably make progress either. Baking a snapshot
-once at deploy time means a cold start boots in seconds with zero LLM calls.
+calls against all 15 invoices, measured at ~110s+) against the local model --
+and CPU is throttled outside request handling, so a background-task seed
+can't reliably make progress either. Baking a snapshot once at deploy time
+means a cold start boots in seconds with zero LLM calls.
 /documents/submit (real uploads) always stays live regardless of
 SEED_SOURCE -- this snapshot governs the 15-invoice demo seed only, never
 the upload path.
 
-Run manually, with a real key, before each deploy:
+Run manually, against a real local model, before each deploy:
     python -m config.seed_snapshot --write
 
 Then commit the resulting seed_snapshot.json. app.py's SEED_SOURCE=snapshot
@@ -40,7 +40,7 @@ TRACKED_PROMPTS = ["extraction_v2", "explainer_v1", "judge_v1", "po_ingestion_v1
 @dataclass
 class SnapshotMeta:
     generated_at: str
-    provider: str  # app.state.mode at generation time: "live" | "local"
+    provider: str  # app.state.mode at generation time: "local" | "fixture"
     model: str | None
     prompt_versions: dict[str, str]  # name -> first 12 hex chars of its sha256
     golden_cases_sha256: str
@@ -87,10 +87,11 @@ def is_stale(meta: SnapshotMeta) -> str | None:
 def write_snapshot(path: Path | None = None) -> None:
     """Imports app (triggering one real SEED_SOURCE=live startup under
     whatever LLM provider the environment currently selects) and serializes
-    the resulting invoices/audit-log/demo state. Must be run with a real key
-    (OPENROUTER_API_KEY, or LLM_PROVIDER=ollama/openvino) -- refuses to bake
-    a snapshot from fixture mode, since that would freeze canned placeholder
-    data as if it were a real run.
+    the resulting invoices/audit-log/demo state. Must be run against a real
+    local model (LLM_PROVIDER=ollama/openvino, or no LLM_PROVIDER at all,
+    since openvino is the default) -- refuses to bake a snapshot from
+    fixture mode, since that would freeze canned placeholder data as if it
+    were a real run.
 
     Imports app lazily, inside this function, not at module scope: app.py
     imports this module at module scope to read a committed snapshot, and a
@@ -106,11 +107,11 @@ def write_snapshot(path: Path | None = None) -> None:
     # import (e.g. pytest's test collection) already imported app once.
     state = app_module.app.state
 
-    if state.mode not in ("live", "local"):
+    if state.mode != "local":
         raise RuntimeError(
             f"Refusing to write a snapshot from mode={state.mode!r} -- it would bake canned "
-            "placeholder data as if it were a real run. Set OPENROUTER_API_KEY, or "
-            "LLM_PROVIDER=ollama/openvino, before running --write."
+            "placeholder data as if it were a real run. Unset DEMO_FIXTURE_MODE/LLM_PROVIDER=fixture "
+            "so the local model (LLM_PROVIDER=ollama/openvino) actually runs before running --write."
         )
 
     from datetime import datetime, timezone
@@ -149,7 +150,7 @@ def load_snapshot(path: Path | None = None) -> tuple[list[dict], list[dict], lis
     if not path.exists():
         raise RuntimeError(
             f"SEED_SOURCE=snapshot but no snapshot file exists at {path}. "
-            "Run `python -m config.seed_snapshot --write` with a real LLM key first, "
+            "Run `python -m config.seed_snapshot --write` against a real local model first, "
             "then commit seed_snapshot.json."
         )
     payload = json.loads(path.read_text(encoding="utf-8"))

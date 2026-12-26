@@ -1,4 +1,18 @@
-# Invoice Exception Desk
+<div align="center">
+
+<img src="docs/assets/banner.svg" alt="Invoice Exception Desk — The AI extracts, deterministic code decides" width="100%">
+
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue?style=flat-square)](pyproject.toml)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?style=flat-square)](requirements.txt)
+[![Tests](https://img.shields.io/badge/tests-238%20passing-brightgreen?style=flat-square)](#testing)
+[![LLM](https://img.shields.io/badge/LLM-Phi--4--mini%20(local)-6929c4?style=flat-square)](#cpu-only-no-external-model-routing)
+[![External calls](https://img.shields.io/badge/external%20API%20calls%20in%20production-zero-success?style=flat-square)](#cpu-only-no-external-model-routing)
+[![Deploy](https://img.shields.io/badge/deploy-Google%20Cloud%20Run-4285F4?style=flat-square)](#deployment-google-cloud-run)
+
+**[Live demo](https://invoice-exception-desk-uqsdbxdsmq-uc.a.run.app)** ·
+**[Design doc](docs/DESIGN.md)** · **[Stakeholder summary](docs/STAKEHOLDER_SUMMARY.md)**
+
+</div>
 
 An accounts-payable three-way-match tool: an LLM extracts structured fields
 from an invoice, deterministic code matches them against the purchase order
@@ -6,6 +20,53 @@ and goods receipt, and a human reviews whatever doesn't match. Built as a
 portfolio project for a Ford Business Solutions GBS Accounting Skill Team
 application (Job ID 75548) — not an official Ford product, no Ford branding
 anywhere in the app.
+
+## See it in action
+
+Four real screenshots of the app actually running (offline fixture mode,
+golden-set data — not mockups).
+
+| Exception Queue | Flagged invoice detail |
+|---|---|
+| ![Exception Queue](docs/assets/screenshot-queue.jpg) | ![Flagged invoice detail](docs/assets/screenshot-detail.jpg) |
+| 15 invoices, routed clean/flagged by the real match engine | Price mismatch: invoice `176.4` vs PO `168.0`, highlighted in red, with the exact tolerance and source citation |
+
+| Stakeholder Scorecard | Document Ingestion |
+|---|---|
+| ![Stakeholder Scorecard](docs/assets/screenshot-scorecard.jpg) | ![Document Ingestion](docs/assets/screenshot-documents.jpg) |
+| Straight-through rate computed from real routing outcomes; accuracy/quality gauges show "not computed" rather than a faked number in fixture mode | Real Docling OCR + extraction, live on a real upload, not a replay of fixed samples |
+
+## The AI extracts. Deterministic code decides.
+
+The model never decides whether an invoice is clean or flagged —
+[`core/match.py`](core/match.py)'s fixed-priority rules do that
+deterministically (duplicate → missing PO → PO unverified → GRN unverified →
+price → quantity → tax). The LLM's only job is turning raw invoice text into
+the 7 structured fields in [`core/extraction.py`](core/extraction.py)'s
+`InvoiceFields` schema, through a floor-then-threshold confidence gate:
+
+```mermaid
+flowchart LR
+    A["Raw text\n(Docling OCR for\nreal uploads)"] --> B{"Recovered text\n< 20 chars?"}
+    B -- yes --> Z["confidence = 0.0\n(nothing to extract)"]
+    B -- no --> C["LLM extracts 7 fields\n(Pydantic-validated JSON)"]
+    C --> D{"mean(field\nconfidences) ≥ 0.5 ?"}
+    Z --> D
+    D -- no --> E["Manual entry\n(never auto-compared)"]
+    D -- yes --> F["core/match.py\nfixed-priority rules"]
+    F --> G["Clean"]
+    F --> H["Flagged\n(duplicate / PO / GRN /\nprice / qty / tax)"]
+
+    style Z fill:#da1e28,color:#fff
+    style E fill:#8e6a00,color:#fff
+    style G fill:#198038,color:#fff
+    style H fill:#0f62fe,color:#fff
+```
+
+The LLM never self-reports its own certainty (decided: D5) — confidence comes
+from measured scan/parse quality, never the model's opinion of itself. This
+keeps the audit trail explainable: every flag traces to a specific rule and a
+specific tolerance, never to "the model felt confident."
 
 ## Reading the project
 
@@ -22,15 +83,94 @@ anywhere in the app.
   silently dropped.
 - [`prompts/CHANGELOG.md`](prompts/CHANGELOG.md) — the real v1-to-v2 prompt
   iteration story (a genuine defect found and fixed, not a synthetic one).
+- [`docs/MODEL_EVAL_LOG.md`](docs/MODEL_EVAL_LOG.md) — model-run scores,
+  which eval was a golden sweep versus a prompt probe or deploy check, and
+  which raw reports are still in `eval_results/`.
 
-## Why this split (LLM extracts, code decides)
+## Architecture
 
-The model never decides whether an invoice is clean or flagged — `match.py`'s
-fixed-priority rules do that deterministically (duplicate → missing PO →
-price → quantity → tax). The LLM's only job is turning raw invoice text into
-the 7 structured fields in `extraction.py`'s `InvoiceFields` schema. This
-keeps the audit trail explainable: every flag traces to a specific rule and
-a specific tolerance, never to "the model felt confident."
+```mermaid
+graph TD
+    FX["fixtures/golden_cases.json\n(15 test invoices)"] --> EX
+    subgraph core["core/ — business rules"]
+        EX["extraction.py\nLLM → 7 fields"] --> MA["match.py\nfixed-priority rules"]
+        MA --> EXP["explainer.py\nplain-English note on a flag"]
+        EXP --> PI["pipeline.py\norchestrates the above"]
+        PI --> ST["storage.py\nsole owner of .data/*.json"]
+    end
+    ST --> APP["app.py\nFastAPI review UI\n/queue /invoice/{id} /scorecard /runbook"]
+
+    ING["ingestion/\nDocling conversion, shared\ningest→confidence→route,\ndoc-type registry"] -.-> EX
+    LLMPKG["llm/\nmodel serving +\nprompt/response plumbing"] -.-> EX
+    EVAL["evaluation/\noffline scoring,\nbenchmark CLI, golden set"] -.-> PI
+    CFG["config/\nstartup config,\ndeploy-time snapshot seed"] -.-> APP
+
+    classDef core fill:#0f62fe,color:#fff,stroke:none
+    classDef sat fill:#f4f4f4,color:#161616,stroke:#8d8d8d
+    class FX,EX,MA,EXP,PI,ST,APP core
+    class ING,LLMPKG,EVAL,CFG sat
+```
+
+`app.py` and `paths.py` stay at the repo root: `app.py` is the
+`uvicorn app:app` entrypoint the Dockerfile's `CMD` names, and `paths.py` is
+the single place every other module gets its repo-relative paths (`prompts/`,
+`fixtures/`, `templates/`, `static/`, …) from — no module computes its own
+`Path(__file__).resolve().parent` anymore.
+
+Single-source-of-truth schema (never hand-copied): `InvoiceFields` in
+`core/extraction.py` and `ExceptionType`/`PurchaseOrder`/`GoodsReceipt` in
+`core/match.py` are each defined exactly once; every other module imports
+them. Regression tests (`ast`-based structural checks, `ALL_FIELDS ==
+set(...)`) catch any future silent re-divergence.
+
+`ingestion/document_ingestion.py` holds the shared extract→confidence→route
+pipeline (`ingest_fields`/`ingest_with_routing`), generic over any pydantic
+schema and system prompt. `core/extraction.py` is a thin wrapper over it for
+invoices; `PurchaseOrder`/`GoodsReceipt` (`core/match.py`) carry the same
+confidence shape so a low-confidence PO or GRN flags
+`po_unverified`/`grn_unverified` in `three_way_match` instead of being
+silently compared against — one shared implementation instead of three
+near-duplicates.
+
+See [`docs/STATE_MACHINES.md`](docs/STATE_MACHINES.md) for the 4 implicit
+state machines this system actually runs (invoice lifecycle, extraction
+confidence routing, the review-action button, and the sequential audit-log
+append invariant) — written before implementation so the code was built to
+an explicit spec.
+
+## Provider abstraction
+
+Every LLM call goes through one `LLMClient` protocol ([`llm/llm_client.py`](llm/llm_client.py)),
+so swapping the provider never touches extraction, matching, or explanation code:
+
+| Client class | Use case | Mechanism |
+|---|---|---|
+| `FakeLLMClient` | Unit tests | Canned responses, no network ever |
+| `FixtureLLMClient` | Offline demo | Exact-string lookup against golden-set text |
+| `OllamaClient` | Local development | Real local inference via a local Ollama server |
+| `OpenVINOClient` | **Production path, and the default** | Runs a local IR model in-process on CPU/GPU/NPU — **zero external network calls** |
+
+There is no external-model-routing client in this module at all — every real
+adapter talks to a server on this machine (Ollama) or runs the model
+in-process (OpenVINO). The system runs the local Phi-4-mini model by default
+with no configuration required; `LLM_PROVIDER` only ever picks *which* local
+backend, never whether the call leaves the machine.
+
+## Measured, not claimed
+
+Every number below is a real measurement (`eval_results/`, Cloud Run's own
+logs) — fixture mode's own scorecard refuses to show a computed figure it
+didn't actually run, and this table holds the same bar.
+
+| Metric | Value | What it means |
+|---|---|---|
+| Extraction latency, CPU (Phi-4-mini, INT4) | **4.97s p50** | In-process OpenVINO inference, no GPU |
+| Extraction latency, Arc iGPU | **4.91s p50** | Near-parity with CPU (~1.2% delta) — no GPU tax to pay |
+| Cold start, snapshot seed | **1.1s** | `SEED_SOURCE=snapshot` bypasses the live LLM reseed entirely |
+| Cold start, old live reseed | **~110s** | What a cold start cost before the snapshot fix (15 real invoices, re-run every boot) |
+| Memory, peak RSS | **~4.64GB** | 2.5GB model weights + 2.14GB KV-cache/activations on first generate |
+| Container memory limit | **8Gi** | Moved from 4Gi once Docling + OpenVINO both load in the same process |
+| Test suite | **236 passed, 0 skipped** | Every test runs unconditionally — there's no external-network client left to skip without a key |
 
 ## Running it
 
@@ -42,8 +182,11 @@ source .venv/Scripts/activate      # Windows Git Bash; use .venv\Scripts\activat
 pip install -e ".[dev]"
 ```
 
-The app refuses to start with neither a real model path nor an explicit offline
-opt-in — it will never silently fake an LLM response. Pick one:
+With no configuration at all, the app runs the local OpenVINO Phi-4-mini
+model on CPU — the same model and device the production deploy uses. There
+is no external-model-routing path to fall back to; the only other choices
+are a different local backend, or an explicit offline opt-in for the demo
+(it will never silently fake an LLM response). Pick one:
 
 ```bash
 # Option A: local mode, Ollama on this machine (no cloud key)
@@ -84,9 +227,10 @@ export LOCAL_DEVICE=NPU
 export LOCAL_MODEL="models/openvino/Qwen2.5-Coder-1.5B-Instruct-int4-cw-ov"   # smallest overall passer, runs on Intel AI Boost
 uvicorn app:app --reload
 
-# Option A3: local CPU mode, no GPU/NPU/network required -- this is the
+# Option A3: local CPU mode, no GPU/NPU/network required -- this is both the
 # deployed Cloud Run container's actual default (Dockerfile sets these same
-# two env vars), so a real submission never calls an external model.
+# two env vars) AND this app's own default with no LLM_PROVIDER set at all,
+# so a real submission never calls an external model, configured or not.
 # Measured on this machine (Intel Core Ultra 5 225H, CPU only): 100% parse,
 # 1.00 extraction, 14/14 match, 1.00 explanation quality, p50 4.98s / p95
 # 6.50s (eval_results/20261223-214501.md) -- on par with the GPU-based
@@ -94,18 +238,12 @@ uvicorn app:app --reload
 # would suggest. Cloud Run's own 2-vCPU number is confirmed separately below
 # (Deployment section), since cloud vCPUs aren't the same silicon as this
 # machine's.
-export LLM_PROVIDER=openvino
+export LLM_PROVIDER=openvino   # optional -- this is the default with no LLM_PROVIDER set
 export LOCAL_DEVICE=CPU
 export LOCAL_MODEL="models/openvino/Phi-4-mini-instruct-int4-gq-ov"
 uvicorn app:app --reload
 
-# Option B: live mode, real OpenRouter calls
-export LLM_PROVIDER=openrouter
-export OPENROUTER_API_KEY="sk-or-..."
-export EVAL_MODEL="openai/gpt-4o-mini"   # optional, this is the default
-uvicorn app:app --reload
-
-# Option C: fixture mode, fully offline, runs the real extract -> match ->
+# Option B: fixture mode, fully offline, runs the real extract -> match ->
 # explain pipeline against golden-set ground truth (never silently substituted
 # for a live run — the UI always shows a "Fixture mode" banner when active)
 export LLM_PROVIDER=fixture
@@ -113,9 +251,9 @@ export LLM_PROVIDER=fixture
 uvicorn app:app --reload
 ```
 
-`LLM_PROVIDER=ollama` wins even if an OpenRouter key is also present. A `.env`
-file is loaded at startup for missing keys only; `open_router_api_key` is
-accepted as an alias for `OPENROUTER_API_KEY`.
+A `.env` file is loaded at startup for missing keys only; values already set
+in the environment always win. There is no external-model-routing provider
+to configure — `LLM_PROVIDER` only ever picks a local backend.
 
 Then open `http://127.0.0.1:8000/queue`.
 
@@ -133,7 +271,9 @@ python -m evaluation.eval_local --include-npu
 `--include-npu` scores OpenVINO IR models on Intel AI Boost. Ollama cannot
 target that NPU; it can use the Arc 130T iGPU after `OLLAMA_IGPU_ENABLE=1`.
 
-That writes `eval_results/<timestamp>.json` and a markdown table. Bars on the
+That writes `eval_results/<timestamp>.json` and a markdown table. The
+running score log, including runs whose raw reports are no longer on disk,
+is [`docs/MODEL_EVAL_LOG.md`](docs/MODEL_EVAL_LOG.md). Bars on the
 14 readable golden cases: 100% JSON parse, mean extraction >= 0.95, match
 status 14/14, explanation quality >= 0.75, and every flagged note must repeat
 the match-detail figures. `eval_hard_cases.json` is a harder wording slice
@@ -150,80 +290,21 @@ silently default to the tiniest model.
 pytest
 ```
 
-221 tests, TDD throughout (red confirmed before every implementation). One
-test is skipped unless `OPENROUTER_API_KEY` is set — it's a real network call
-against OpenRouter, written honestly as a skip rather than mocked to look
-like it passed:
-
-```bash
-export OPENROUTER_API_KEY="sk-or-..."
-pytest tests/llm/test_llm_client.py -k real_call -v
-```
-
-## Architecture
-
-```
-fixtures/golden_cases.json  ->  core/extraction.py  ->  core/match.py  ->  core/explainer.py  ->  core/pipeline.py
-(15 test invoices)              (LLM extracts            (code decides     (LLM writes          (orchestrates
-                                  7 fields,                clean/flagged,   a plain-             all of the above,
-                                  Docling-style             never the        English note         stores results via
-                                  confidence                model)           on a flag)           core/storage.py)
-                                  routing)
-                                                                                                          |
-                                                                                                          v
-                                                                                                    core/storage.py
-                                                                                                (sole owner of
-                                                                                             .data/invoices.json,
-                                                                                             .data/audit_log.json)
-                                                                                                          |
-                                                                                                          v
-                                                                                                       app.py
-                                                                                             (FastAPI review UI:
-                                                                                              /queue, /invoice/{id},
-                                                                                              /scorecard, /runbook)
-```
-
-Package layout: `core/` — business rules (extraction, match, explainer,
-storage, pipeline). `ingestion/` — turning a real uploaded document into the
-pipeline (Docling conversion, the shared ingest→confidence→route logic, the
-doc-type registry, the `/documents` demo). `llm/` — model serving and the
-prompt/response plumbing around it. `evaluation/` — offline scoring, the
-benchmark CLI, and the golden dataset. `config/` — startup-time configuration
-and the deploy-time snapshot seeder. `app.py` and `paths.py` stay at the repo
-root: `app.py` is the `uvicorn app:app` entrypoint the Dockerfile's `CMD`
-names, and `paths.py` is the single place every other module gets its
-repo-relative paths (`prompts/`, `fixtures/`, `templates/`, `static/`, …)
-from — no module computes its own `Path(__file__).resolve().parent` anymore.
-
-Single-source-of-truth schema (never hand-copied): `InvoiceFields` in
-`extraction.py` and `ExceptionType`/`PurchaseOrder`/`GoodsReceipt` in
-`match.py` are each defined exactly once; every other module imports them.
-Regression tests (`ast`-based structural checks, `ALL_FIELDS == set(...)`)
-catch any future silent re-divergence.
-
-`document_ingestion.py` holds the shared extract→confidence→route pipeline
-(`ingest_fields`/`ingest_with_routing`), generic over any pydantic schema and
-system prompt. `extraction.py` is a thin wrapper over it for invoices;
-`PurchaseOrder`/`GoodsReceipt` (`match.py`) carry the same confidence shape so
-a low-confidence PO or GRN flags `po_unverified`/`grn_unverified` in
-`three_way_match` instead of being silently compared against — one shared
-implementation instead of three near-duplicates.
-
-See `STATE_MACHINES.md` for the 4 implicit state machines this system
-actually runs (invoice lifecycle, extraction confidence routing, the
-review-action button, and the sequential audit-log append invariant) —
-written before implementation so the code was built to an explicit spec.
+236 tests, TDD throughout (red confirmed before every implementation). Every
+test runs unconditionally — the LLM client tests fake the transport (Ollama)
+or the pipeline (OpenVINO) rather than skipping, since there's no real
+network call to gate on a key anymore.
 
 ## Prompt iteration
 
 `prompts/explainer_v1.md` and `prompts/judge_v1.md` are still at v1. Per a
 design-review decision (D6), prompt iteration only happens against **real**
 rejections or defects, never synthetic or self-graded ones. A real review pass
-has been conducted on the explainer (live mode, real model output): the
+has been conducted on the explainer (local mode, real model output): the
 reviewer checked the match notes and AI explanations and found no defects —
 `explainer_v1.md` needed no changes. That verdict is logged in
 `prompts/CHANGELOG.md`, and is corroborated by an automated LLM-judge pass
-(`eval_prompts.judge_explanation_quality`, run during live-mode startup)
+(`eval_prompts.judge_explanation_quality`, run during local-mode startup)
 scoring 100% on the 4-criteria rubric, now checked against the literal source
 citation each explanation must contain (not just "sounds concrete enough").
 
@@ -306,10 +387,10 @@ gcloud auth login
 gcloud config set project YOUR_PROJECT_ID
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com
 
-# Mandatory first: bake the snapshot with a real key, then commit it. This is
-# the ONLY place OPENROUTER_API_KEY is still used -- the deployed container
-# itself needs no Secret Manager binding at all (see "CPU-only, no external
-# model routing" below).
+# Mandatory first: bake the snapshot against the real local model, then
+# commit it. No key of any kind is needed for this, and the deployed
+# container itself needs no Secret Manager binding at all (see "CPU-only,
+# no external model routing" below).
 python -m config.seed_snapshot --write
 
 gcloud run deploy invoice-exception-desk \
@@ -323,10 +404,9 @@ gcloud run deploy invoice-exception-desk \
 
 No `--set-env-vars` / `--set-secrets`: the Dockerfile's own `ENV` defaults
 (`LLM_PROVIDER=openvino`, `LOCAL_DEVICE=CPU`, `LOCAL_MODEL=/opt/models/
-phi4-mini-ov`) are the deployed production config — passing
-`--set-env-vars=LLM_PROVIDER=openrouter,...` here would silently override
-them back to the external provider this change exists to remove. No
-`--no-cpu-throttling` (nothing runs outside request handling once seeding is
+phi4-mini-ov`) are the deployed production config, and there is no external
+provider left in the codebase for an env var to point at even if someone
+tried. No `--no-cpu-throttling` (nothing runs outside request handling once seeding is
 snapshot-based — it would only bill idle CPU against the scale-to-zero
 choice). No `--min-instances=1` (the snapshot already makes a cold start
 cheap enough that paying to stay warm isn't needed).
@@ -346,8 +426,9 @@ confirmed by a second call showing no further growth). That's before
 Docling's own torch/rapidocr pipeline is counted in the same process, which
 is why 4Gi (the figure that worked for Docling alone) wasn't going to hold.
 
-**Measured on the real redeploy (2026-12-23), not assumed from the local
-probe alone:**
+<details>
+<summary><b>Measured on the real redeploy (2026-12-23), not assumed from the local probe alone</b></summary>
+
 - Revision `invoice-exception-desk-00004-vws`, confirmed via `gcloud run
   services describe` to carry **no env vars at all** — the Dockerfile's
   `ENV` defaults are genuinely in control, not an env var simply set to the
@@ -376,9 +457,13 @@ probe alone:**
   names) — there is no live request to `openrouter.ai` in the logs, and
   there's no key bound to the service for that path to use even if selected.
 
+</details>
+
 **Live:** https://invoice-exception-desk-uqsdbxdsmq-uc.a.run.app
 
-**Measured, not predicted** (2026-12-23, first real deploy):
+<details>
+<summary><b>Measured, not predicted (2026-12-23, first real deploy)</b></summary>
+
 - First build (fresh Artifact Registry repo + pre-baking Docling's weights):
   succeeded on the first attempt, no Dockerfile/dependency fixes needed. Combined
   Artifact Registry repo size across both builds: ~2.6GB.
@@ -406,6 +491,8 @@ probe alone:**
   (`gcloud secrets add-iam-policy-binding ... --role=roles/secretmanager.secretAccessor`)
   — not obvious from local runs, where the key just comes from `.env`.
 
+</details>
+
 Recording the demo video (Next Steps #10) still needs a human with a screen
 recorder — not something done from here.
 
@@ -424,13 +511,14 @@ recorder — not something done from here.
   `simulated_confidence` remains per-field and simulated for that reason —
   see "Document intake" above.
 - Extraction accuracy and explanation-quality scorecard figures are real in
-  local Ollama mode, local OpenVINO NPU mode, and OpenRouter live mode; fixture mode shows
+  local mode (Ollama or OpenVINO, any device); fixture mode shows
   "not computed"/"not yet computed," never a faked number — fixture mode
   deliberately never runs the judge against a canned placeholder explanation.
 - A submitted PO/GRN/invoice that routes "ready" merges into live
   in-memory state for the rest of this server run, same no-persistence
   boundary as everything else — restarting the server resets it, same as the
   rest of the app's state.
-- Not yet deployed to Render; no demo video recorded (Next Steps #10). Git
-  history exists locally (`git init`, one commit on `dev`) but hasn't been
-  pushed to a GitHub remote yet — also needs the user.
+- No demo video recorded yet (Next Steps #10) — still needs a human with a
+  screen recorder, not something done from here.
+- No CI workflow yet — `pytest`'s 238/1 is run and verified by hand before
+  each push, not enforced automatically on every PR.

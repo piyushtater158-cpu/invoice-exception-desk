@@ -1,13 +1,12 @@
-"""Tests for llm_client.py. Unit tests use FakeLLMClient (no network). The one
-real-network test is an integration test, skipped unless OPENROUTER_API_KEY is
-set — never faked as passing when it didn't actually run.
+"""Tests for llm_client.py. Unit tests use FakeLLMClient (no network); OllamaClient
+and OpenVINOClient tests fake the transport/pipeline too, since every real client
+in this module talks only to a local server or a local in-process model -- there
+is no external-network client left to skip-test against a real key.
 """
-import os
-
 import httpx
 import pytest
 
-from llm.llm_client import FakeLLMClient, OpenRouterClient, FixtureLLMClient, LLMCallError, OllamaClient, OpenVINOClient
+from llm.llm_client import FakeLLMClient, FixtureLLMClient, LLMCallError, OllamaClient, OpenVINOClient
 
 
 def test_fake_client_returns_canned_response():
@@ -25,42 +24,6 @@ def test_fake_client_can_be_configured_to_raise():
     client = FakeLLMClient(response="", raise_error=LLMCallError("simulated provider outage"))
     with pytest.raises(LLMCallError, match="simulated provider outage"):
         client.complete(system="sys", user="usr")
-
-
-def test_openrouter_client_requires_api_key():
-    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY"):
-        OpenRouterClient(model="openai/gpt-4o-mini", api_key=None, _env={})
-
-
-def test_openrouter_client_sends_expected_request_shape(monkeypatch):
-    captured = {}
-
-    def fake_post(self, url, headers=None, json=None, timeout=None):
-        captured["url"] = url
-        captured["headers"] = headers
-        captured["json"] = json
-        request = httpx.Request("POST", url)
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": {"content": "hello"}}]},
-            request=request,
-        )
-
-    monkeypatch.setattr(httpx.Client, "post", fake_post)
-
-    client = OpenRouterClient(model="openai/gpt-4o-mini", api_key="test-key")
-    result = client.complete(system="be terse", user="2+2?")
-
-    assert result == "hello"
-    assert captured["url"].endswith("/chat/completions")
-    assert captured["headers"]["Authorization"] == "Bearer test-key"
-    assert captured["json"]["model"] == "openai/gpt-4o-mini"
-    assert captured["json"]["messages"] == [
-        {"role": "system", "content": "be terse"},
-        {"role": "user", "content": "2+2?"},
-    ]
-    assert captured["json"]["temperature"] == 0
-    assert "response_format" not in captured["json"]
 
 
 def test_ollama_client_sends_json_schema_and_disables_thinking(monkeypatch):
@@ -172,14 +135,14 @@ def test_openvino_client_device_cpu_passes_through_unchanged():
     assert result == '{"vendor": "Acme"}'
 
 
-def test_openrouter_client_raises_llm_call_error_on_http_failure(monkeypatch):
+def test_ollama_client_raises_llm_call_error_on_http_failure(monkeypatch):
     def fake_post(self, url, headers=None, json=None, timeout=None):
         request = httpx.Request("POST", url)
         return httpx.Response(500, json={"error": "server error"}, request=request)
 
     monkeypatch.setattr(httpx.Client, "post", fake_post)
 
-    client = OpenRouterClient(model="openai/gpt-4o-mini", api_key="test-key")
+    client = OllamaClient(model="phi4-mini")
     with pytest.raises(LLMCallError):
         client.complete(system="sys", user="usr")
 
@@ -206,15 +169,3 @@ def test_fixture_client_is_never_confused_with_a_real_provider():
     assert client.is_fixture is True
 
 
-@pytest.mark.skipif(
-    not os.environ.get("OPENROUTER_API_KEY"),
-    reason="OPENROUTER_API_KEY not set — real integration test skipped, not faked",
-)
-def test_openrouter_client_real_call_integration():
-    """Real network call. Only runs when a key is actually configured."""
-    client = OpenRouterClient(model=os.environ.get("EVAL_MODEL", "openai/gpt-4o-mini"))
-    result = client.complete(
-        system="Reply with exactly the digit 4 and nothing else.",
-        user="What is 2+2?",
-    )
-    assert "4" in result

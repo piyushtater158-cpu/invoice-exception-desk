@@ -1,8 +1,9 @@
 """Provider-agnostic LLM client interface, so extraction.py/explainer.py never
-depend on a specific vendor SDK. Real calls go through an OpenAI-compatible
-HTTP API: OpenRouter in the cloud, or a local Ollama server. OpenVINOClient
-runs a local IR model on CPU, the Arc GPU, or Intel AI Boost (NPU).
-FakeLLMClient is for unit tests: no network, ever.
+depend on a specific vendor SDK. Every real call stays local: an OpenAI-
+compatible HTTP API against a local Ollama server, or OpenVINOClient running
+a local IR model in-process on CPU, the Arc GPU, or Intel AI Boost (NPU).
+No client in this module ever makes a network call to an external model
+provider. FakeLLMClient is for unit tests: no network, ever.
 """
 from __future__ import annotations
 
@@ -15,7 +16,6 @@ import httpx
 
 from paths import MODELS_DIR
 
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
 OLLAMA_DUMMY_KEY = "ollama"
 OPENVINO_CACHE_DIR = str(MODELS_DIR / "openvino" / "npu_cache")
@@ -149,35 +149,6 @@ class OpenAICompatibleClient:
         if content is None:
             raise LLMCallError(f"{self.provider_label} returned an empty message content")
         return content
-
-
-class OpenRouterClient(OpenAICompatibleClient):
-    """Real adapter. Any OpenRouter model string works (e.g. 'openai/gpt-4o-mini',
-    'anthropic/claude-haiku-4.5', 'google/gemini-2.0-flash-001') — model choice is
-    a runtime parameter, not hardcoded, so eval_prompts.py can sweep candidates."""
-
-    def __init__(
-        self,
-        model: str,
-        api_key: str | None = None,
-        base_url: str = OPENROUTER_BASE_URL,
-        _env: dict | None = None,
-    ):
-        env = _env if _env is not None else os.environ
-        resolved_key = api_key or env.get("OPENROUTER_API_KEY")
-        if not resolved_key:
-            raise RuntimeError(
-                "OPENROUTER_API_KEY not set. Set it as an environment variable "
-                "(never paste a key directly into a chat/log) before using OpenRouterClient."
-            )
-        super().__init__(
-            model=model,
-            api_key=resolved_key,
-            base_url=base_url,
-            timeout=60,
-            disable_thinking=False,
-            provider_label="OpenRouter",
-        )
 
 
 class OllamaClient(OpenAICompatibleClient):

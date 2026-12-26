@@ -17,8 +17,8 @@ def _write_fake_snapshot(path, golden_hash="g" * 64, prompt_versions=None):
     payload = {
         "meta": {
             "generated_at": "2026-12-23T00:00:00+00:00",
-            "provider": "live",
-            "model": "openai/gpt-4o-mini",
+            "provider": "local",
+            "model": "Phi-4-mini-instruct-int4-gq-ov on CPU",
             "prompt_versions": prompt_versions,
             "golden_cases_sha256": golden_hash,
             "docling_version": "2.159.1",
@@ -52,8 +52,8 @@ def test_load_snapshot_round_trips_invoices_audit_log_and_demo_records(tmp_path)
     assert invoices == payload["invoices"]
     assert audit_log == payload["audit_log"]
     assert ingestion_demo == payload["ingestion_demo"]
-    assert meta.model == "openai/gpt-4o-mini"
-    assert meta.provider == "live"
+    assert meta.model == "Phi-4-mini-instruct-int4-gq-ov on CPU"
+    assert meta.provider == "local"
 
 
 def test_snapshot_mode_fails_loudly_when_the_snapshot_file_is_missing(tmp_path):
@@ -105,7 +105,6 @@ def test_snapshot_mode_seeds_from_the_file_without_running_seed_all_or_the_demo_
     monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
     monkeypatch.setenv("DEMO_FIXTURE_MODE", "1")
     monkeypatch.setenv("SEED_SOURCE", "snapshot")
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
 
     import importlib

@@ -37,7 +37,7 @@ from evaluation.golden_set import load_golden_cases, load_purchase_orders, load_
 from ingestion.docling_adapter import DocumentConversionError, convert_document
 from ingestion.document_types import DOCUMENT_TYPES, ingest_and_merge
 from ingestion.ingestion_demo import build_demo_fixture_responses, run_demo_ingestion
-from llm.llm_client import OpenRouterClient, FixtureLLMClient, OllamaClient, OpenVINOClient, OLLAMA_BASE_URL
+from llm.llm_client import FixtureLLMClient, OllamaClient, OpenVINOClient, OLLAMA_BASE_URL
 from paths import PROJECT_ROOT, TEMPLATES_DIR, STATIC_DIR, RUNTIME_STATE_DIR
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -49,12 +49,16 @@ ALLOWED_ACTIONS = {
     "pending_clarification": {"approve", "reject"},
 }
 
-EVAL_MODEL_DEFAULT = "openai/gpt-4o-mini"
-# Smallest Ollama model that passed the golden-set bars. The overall smallest
-# passer is the OpenVINO NPU model in OPENVINO_MODEL_DEFAULT.
-LOCAL_MODEL_DEFAULT = "qwen2.5:1.5b"
-OPENVINO_MODEL_DEFAULT = "models/openvino/Qwen2.5-Coder-1.5B-Instruct-int4-cw-ov"
-OPENVINO_DEVICE_DEFAULT = "NPU"
+# Phi-4-mini is the system's default model everywhere: the one family that
+# passed every golden-set bar with the strongest explanation quality (1.00)
+# across every sweep in docs/MODEL_EVAL_LOG.md, and the exact model baked
+# into the Cloud Run production image (Dockerfile's LOCAL_MODEL=/opt/models/
+# phi4-mini-ov). CPU, not NPU: the NPU run of this same model missed a hard
+# date and invented a figure (MODEL_EVAL_LOG.md's 2026-12-22 NPU re-run),
+# while the CPU/OpenVINO run matched the GPU run's full-score result.
+LOCAL_MODEL_DEFAULT = "phi4-mini"
+OPENVINO_MODEL_DEFAULT = "models/openvino/Phi-4-mini-instruct-int4-gq-ov"
+OPENVINO_DEVICE_DEFAULT = "CPU"
 
 
 def _build_fixture_llm() -> FixtureLLMClient:
@@ -82,16 +86,24 @@ def _is_local_phi4(model_name: str | None) -> bool:
 
 def _build_llm_and_mode():
     """Decide which LLM client to run with. LLM_PROVIDER is explicit when set.
-    DEMO_FIXTURE_MODE remains an explicit opt-in. A missing provider never
-    silently falls back to fixtures."""
+    DEMO_FIXTURE_MODE remains an explicit opt-in. With no explicit provider
+    and no fixture opt-in, the system runs locally by default (OpenVINO,
+    Phi-4-mini, CPU) -- there is no external-model-routing path in this app
+    at all, so there is nothing for a missing/unset provider to silently
+    fall back to except the local model."""
     provider = (os.environ.get("LLM_PROVIDER") or "").strip().lower()
 
+    if provider == "fixture" or (
+        os.environ.get("DEMO_FIXTURE_MODE") == "1" and provider in ("", "fixture")
+    ):
+        return _build_fixture_llm(), "fixture", None
+
     if provider == "ollama":
-        model = os.environ.get("LOCAL_MODEL") or os.environ.get("EVAL_MODEL") or LOCAL_MODEL_DEFAULT
+        model = os.environ.get("LOCAL_MODEL") or LOCAL_MODEL_DEFAULT
         base_url = os.environ.get("OLLAMA_BASE_URL", OLLAMA_BASE_URL)
         return OllamaClient(model=model, base_url=base_url), "local", model
 
-    if provider == "openvino":
+    if provider in ("", "openvino"):
         model = os.environ.get("LOCAL_MODEL") or OPENVINO_MODEL_DEFAULT
         model_path = Path(model)
         if not model_path.is_absolute():
@@ -99,36 +111,7 @@ def _build_llm_and_mode():
         device = os.environ.get("LOCAL_DEVICE") or OPENVINO_DEVICE_DEFAULT
         return OpenVINOClient(model=str(model_path), device=device), "local", f"{model_path.name} on {device}"
 
-    if provider == "openrouter":
-        if not os.environ.get("OPENROUTER_API_KEY"):
-            raise RuntimeError(
-                "LLM_PROVIDER=openrouter requires OPENROUTER_API_KEY. "
-                "Set the key, or choose LLM_PROVIDER=ollama / LLM_PROVIDER=openvino / LLM_PROVIDER=fixture."
-            )
-        model = os.environ.get("EVAL_MODEL", EVAL_MODEL_DEFAULT)
-        return OpenRouterClient(model=model), "live", model
-
-    if provider == "fixture" or (
-        os.environ.get("DEMO_FIXTURE_MODE") == "1" and provider in ("", "fixture")
-    ):
-        return _build_fixture_llm(), "fixture", None
-
-    if provider:
-        raise RuntimeError(
-            f"Unknown LLM_PROVIDER={provider!r}. Use ollama, openvino, openrouter, or fixture."
-        )
-
-    if os.environ.get("OPENROUTER_API_KEY"):
-        model = os.environ.get("EVAL_MODEL", EVAL_MODEL_DEFAULT)
-        return OpenRouterClient(model=model), "live", model
-    if os.environ.get("DEMO_FIXTURE_MODE") == "1":
-        return _build_fixture_llm(), "fixture", None
-    raise RuntimeError(
-        "Neither LLM_PROVIDER, OPENROUTER_API_KEY, nor DEMO_FIXTURE_MODE is set. "
-        "Set LLM_PROVIDER=ollama or LLM_PROVIDER=openvino to run a local model, OPENROUTER_API_KEY for OpenRouter, "
-        "or DEMO_FIXTURE_MODE=1 / LLM_PROVIDER=fixture to run offline against golden-set "
-        "ground truth (clearly labeled, never a silent fallback)."
-    )
+    raise RuntimeError(f"Unknown LLM_PROVIDER={provider!r}. Use ollama, openvino, or fixture.")
 
 
 def _build_app() -> FastAPI:
@@ -307,7 +290,7 @@ def scorecard(request: Request):
     straight_through_rate = round(100 * clean / total) if total else 0
 
     extraction_accuracy = None
-    if app.state.mode in ("live", "local"):
+    if app.state.mode == "local":
         from evaluation.eval_prompts import score_extraction_accuracy
 
         cases = {c.id: c for c in load_golden_cases()}
