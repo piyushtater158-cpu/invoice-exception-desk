@@ -3,9 +3,6 @@ never makes a real network call — this is an integration test of the routes/
 wiring, not of a live LLM (that's the separate, explicitly-skipped test in
 test_llm_client.py).
 """
-import os
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -14,7 +11,6 @@ from fastapi.testclient import TestClient
 def client(monkeypatch):
     monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
     monkeypatch.setenv("DEMO_FIXTURE_MODE", "1")
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     import importlib
     import app as app_module
@@ -261,7 +257,7 @@ def test_submit_document_non_pdf_upload_is_unverified_for_confidence_unavailable
     # merely because fixture mode didn't recognize the prompt.
     import json
 
-    from llm_client import FakeLLMClient
+    from llm.llm_client import FakeLLMClient
 
     import app as app_module
 
@@ -297,13 +293,15 @@ def test_fonts_are_self_hosted_not_fetched_from_a_cdn():
     # entry on any machine without Inter/JetBrains Mono pre-installed).
     # Guards both directions: real @font-face rules exist, and nothing
     # fetches from a font CDN at runtime.
-    css = Path("static/style.css").read_text(encoding="utf-8")
+    from paths import STATIC_DIR
+
+    css = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
     assert "@font-face" in css
     assert "/static/fonts/" in css
     for forbidden in ("fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"):
         assert forbidden not in css
     for font_file in ("inter-400.woff2", "inter-600.woff2", "inter-700.woff2", "jetbrains-mono-400.woff2"):
-        assert Path("static/fonts", font_file).exists(), f"missing {font_file}"
+        assert (STATIC_DIR / "fonts" / font_file).exists(), f"missing {font_file}"
 
 
 def test_runbook_renders_failure_modes(client):
@@ -318,24 +316,27 @@ def test_no_startup_error_without_key_when_fixture_mode_set(client):
     assert client.get("/queue").status_code == 200
 
 
-def test_startup_raises_clearly_with_neither_key_nor_fixture_mode(monkeypatch):
+def test_no_explicit_provider_defaults_to_local_openvino_phi4(monkeypatch):
+    # No LLM_PROVIDER, no DEMO_FIXTURE_MODE: there is no external-routing
+    # path left to fall back to, so the system runs the local model by
+    # default. Calls _build_llm_and_mode() directly (never _build_app()/
+    # TestClient here) -- OpenVINOClient's model load is lazy, deferred to
+    # its first complete() call, so constructing it is cheap and never
+    # actually loads the real Phi-4 weights in this test.
     monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("DEMO_FIXTURE_MODE", raising=False)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
-    import importlib
     import app as app_module
 
-    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY|DEMO_FIXTURE_MODE|LLM_PROVIDER"):
-        importlib.reload(app_module)
-        with TestClient(app_module.app):
-            pass
+    llm, mode, model = app_module._build_llm_and_mode()
+    assert mode == "local"
+    assert "phi4" in model.lower().replace("-", "")
+    assert llm.device == "CPU"
 
 
-def test_ollama_provider_wins_even_when_openrouter_key_is_present(monkeypatch):
+def test_explicit_ollama_provider_is_used(monkeypatch):
     monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
     monkeypatch.setenv("LLM_PROVIDER", "ollama")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test-not-used")
     monkeypatch.setenv("LOCAL_MODEL", "qwen3.5:0.8b")
     monkeypatch.delenv("DEMO_FIXTURE_MODE", raising=False)
     import app as app_module
@@ -382,6 +383,61 @@ def test_openvino_provider_selects_cpu_client(monkeypatch):
     assert "CPU" in model
     assert llm.device == "CPU"
     assert llm.model.endswith("Phi-4-mini-instruct-int4-gq-ov")
+
+
+def test_is_local_phi4_matches_the_docker_production_dir_name():
+    # Dockerfile's actual production value: LOCAL_MODEL=/opt/models/phi4-mini-ov
+    import app as app_module
+
+    assert app_module._is_local_phi4("phi4-mini-ov on CPU") is True
+
+
+def test_is_local_phi4_matches_the_full_huggingface_export_name():
+    import app as app_module
+
+    assert app_module._is_local_phi4("Phi-4-mini-instruct-int4-gq-ov on CPU") is True
+
+
+def test_is_local_phi4_matches_the_ollama_tag():
+    import app as app_module
+
+    assert app_module._is_local_phi4("phi4-mini") is True
+
+
+def test_is_local_phi4_false_for_a_different_local_model_family():
+    import app as app_module
+
+    assert app_module._is_local_phi4("TinyLlama-1.1B-Chat-v1.0-int4-ov on NPU") is False
+    assert app_module._is_local_phi4("qwen3.5:0.8b") is False
+
+
+def test_is_local_phi4_false_for_none():
+    import app as app_module
+
+    assert app_module._is_local_phi4(None) is False
+
+
+def test_mode_banner_says_committed_for_a_local_phi4_model(client):
+    # The mode banner must call out the exact model family committed into
+    # seed_snapshot.json and baked into the Cloud Run image -- "Committed
+    # mode", not the generic "Local mode" every other local model gets.
+    import app as app_module
+
+    app_module.app.state.mode = "local"
+    app_module.app.state.model_name = "phi4-mini-ov on CPU"
+    response = client.get("/queue")
+    assert "Committed mode" in response.text
+    assert "phi4-mini-ov on CPU" in response.text
+
+
+def test_mode_banner_still_says_local_mode_for_a_non_phi4_local_model(client):
+    import app as app_module
+
+    app_module.app.state.mode = "local"
+    app_module.app.state.model_name = "TinyLlama-1.1B-Chat-v1.0-int4-ov on NPU"
+    response = client.get("/queue")
+    assert "Local mode" in response.text
+    assert "Committed mode" not in response.text
 
 
 def test_unknown_llm_provider_raises(monkeypatch):

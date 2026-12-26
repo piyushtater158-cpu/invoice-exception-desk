@@ -15,4 +15,5 @@ eval_results/
 .gstack/
 .claude/
 designs/
+docs/
 tests/
