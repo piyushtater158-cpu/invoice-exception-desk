@@ -1,6 +1,4 @@
 """Tests for the golden-set loader (golden_set.py). Written before the loader exists (TDD)."""
-import pytest
-
 from evaluation.golden_set import (
     ExceptionType,
     load_golden_cases,

@@ -10,13 +10,12 @@ conversion against a real plain-text file (fast backend, no OCR model
 download needed -- the PDF/OCR path was independently verified by hand this
 session and is slow on a cold cache, so it stays out of the regular suite).
 """
-import math
 import sys
 
 import pytest
 
 from ingestion import docling_adapter
-from ingestion.docling_adapter import ConvertedDocument, DocumentConversionError, convert_document
+from ingestion.docling_adapter import DocumentConversionError, convert_document
 
 
 class _FakeDoc:
