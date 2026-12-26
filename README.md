@@ -4,12 +4,11 @@
 
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue?style=flat-square)](pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?style=flat-square)](requirements.txt)
-[![Tests](https://img.shields.io/badge/tests-238%20passing-brightgreen?style=flat-square)](#testing)
+[![Tests](https://img.shields.io/badge/tests-236%20passing-brightgreen?style=flat-square)](#testing)
 [![LLM](https://img.shields.io/badge/LLM-Phi--4--mini%20(local)-6929c4?style=flat-square)](#cpu-only-no-external-model-routing)
 [![External calls](https://img.shields.io/badge/external%20API%20calls%20in%20production-zero-success?style=flat-square)](#cpu-only-no-external-model-routing)
 [![Deploy](https://img.shields.io/badge/deploy-Google%20Cloud%20Run-4285F4?style=flat-square)](#deployment-google-cloud-run)
 
-**[Live demo](https://invoice-exception-desk-uqsdbxdsmq-uc.a.run.app)** ·
 **[Design doc](docs/DESIGN.md)** · **[Stakeholder summary](docs/STAKEHOLDER_SUMMARY.md)**
 
 </div>
@@ -459,8 +458,6 @@ is why 4Gi (the figure that worked for Docling alone) wasn't going to hold.
 
 </details>
 
-**Live:** https://invoice-exception-desk-uqsdbxdsmq-uc.a.run.app
-
 <details>
 <summary><b>Measured, not predicted (2026-12-23, first real deploy)</b></summary>
 
@@ -520,5 +517,5 @@ recorder — not something done from here.
   rest of the app's state.
 - No demo video recorded yet (Next Steps #10) — still needs a human with a
   screen recorder, not something done from here.
-- No CI workflow yet — `pytest`'s 238/1 is run and verified by hand before
+- No CI workflow yet — `pytest`'s 236/0 is run and verified by hand before
   each push, not enforced automatically on every PR.
