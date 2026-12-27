@@ -12,8 +12,8 @@ import json
 from pydantic import BaseModel, ValidationError
 
 from core.extraction import InvoiceFields
-from core.match import ExceptionType, PurchaseOrder, GoodsReceipt
-from paths import GOLDEN_CASES_PATH, HARD_EVAL_CASES_PATH, PURCHASE_ORDERS_PATH, GOODS_RECEIPTS_PATH
+from core.match import ExceptionType, GoodsReceipt, PurchaseOrder
+from paths import GOLDEN_CASES_PATH, GOODS_RECEIPTS_PATH, HARD_EVAL_CASES_PATH, PURCHASE_ORDERS_PATH
 
 
 class GoldenCase(BaseModel):
@@ -57,28 +57,29 @@ def load_seed_audit_log() -> list[AuditLogSeedEntry]:
     return [AuditLogSeedEntry.model_validate(e) for e in data["seed_audit_log"]]
 
 
-def load_purchase_orders() -> list[PurchaseOrder]:
+def _load_csv_rows(path, schema: type[BaseModel], label: str) -> list[BaseModel]:
     """A malformed row is skipped, never crashes the batch (D5) -- the same
-    principle already applied to invoice extraction exceptions. A PO that
+    principle already applied to invoice extraction exceptions. A row that
     fails to load behaves like one that was never in the feed: any invoice
-    citing it gets a normal, non-crashing missing_po flag, not a 500."""
-    pos = []
-    with PURCHASE_ORDERS_PATH.open(encoding="utf-8") as f:
+    citing it gets a normal, non-crashing missing_po flag, not a 500. Printed,
+    not silent, so a CSV that drops every row reads differently from one that
+    was genuinely empty."""
+    rows = []
+    skipped = 0
+    with path.open(encoding="utf-8") as f:
         for row in csv.DictReader(f):
             try:
-                pos.append(PurchaseOrder.model_validate(row))
+                rows.append(schema.model_validate(row))
             except ValidationError:
-                continue
-    return pos
+                skipped += 1
+    if skipped:
+        print(f"{label}: skipped {skipped} malformed row(s) in {path.name}")
+    return rows
+
+
+def load_purchase_orders() -> list[PurchaseOrder]:
+    return _load_csv_rows(PURCHASE_ORDERS_PATH, PurchaseOrder, "load_purchase_orders")
 
 
 def load_goods_receipts() -> list[GoodsReceipt]:
-    """Same crash-safety as load_purchase_orders (D5)."""
-    grns = []
-    with GOODS_RECEIPTS_PATH.open(encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            try:
-                grns.append(GoodsReceipt.model_validate(row))
-            except ValidationError:
-                continue
-    return grns
+    return _load_csv_rows(GOODS_RECEIPTS_PATH, GoodsReceipt, "load_goods_receipts")

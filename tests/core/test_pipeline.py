@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from core.pipeline import process_invoice, seed_all, build_fixture_responses
+from core.pipeline import build_fixture_responses, process_invoice, seed_all
 from core.storage import Storage
-from evaluation.golden_set import load_golden_cases, load_purchase_orders, load_goods_receipts, load_seed_audit_log
+from evaluation.golden_set import load_golden_cases, load_goods_receipts, load_purchase_orders, load_seed_audit_log
 from llm.llm_client import FixtureLLMClient
 
 
@@ -71,6 +71,17 @@ def test_flagged_case_source_ref_names_the_real_po_not_a_fixture_label(storage, 
     case = next(c for c in load_golden_cases() if c.id == "exc-price-01")
     record = process_invoice(case, llm=fixture_llm, pos=pos, grns=grns, storage=storage)
     assert record["source_ref"] == "PO PO-4471 unit price line"
+
+
+def test_parse_exception_on_the_scan_case_is_stored_as_unreadable_scan(storage, pos_grns):
+    from llm.llm_client import FakeLLMClient
+
+    pos, grns = pos_grns
+    case = next(c for c in load_golden_cases() if c.id == "exc-scan-01")
+    record = process_invoice(case, llm=FakeLLMClient(response="not json"), pos=pos, grns=grns, storage=storage)
+    assert record["status"] == "manual_entry"
+    assert record["exception_type"] == "unreadable_scan"
+    assert record["fields"] is None
 
 
 def test_unreadable_scan_case_source_ref_cites_page_and_confidence(storage, pos_grns, fixture_llm):

@@ -11,7 +11,7 @@ run sees an entry appended earlier in the same run without a disk round-trip
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 
@@ -34,35 +34,34 @@ class Storage:
         """Reset to a fresh seeded state — never appends to a prior run's data."""
         self._invoices = list(invoices)
         self._audit_log = list(audit_log)
-        self._write()
+        self._write_both_files()
 
     def list_invoices(self) -> list[dict]:
         return list(self._invoices)
 
     def add_invoice(self, invoice: dict) -> None:
         self._invoices.append(invoice)
-        self._write()
+        self._write_both_files()
+
+    def _find_invoice(self, invoice_id: str) -> dict | None:
+        return next((inv for inv in self._invoices if inv.get("id") == invoice_id), None)
 
     def get_invoice(self, invoice_id: str) -> dict | None:
-        for inv in self._invoices:
-            if inv.get("id") == invoice_id:
-                return inv
-        return None
+        return self._find_invoice(invoice_id)
 
     def update_invoice(self, invoice_id: str, changes: dict) -> None:
-        for inv in self._invoices:
-            if inv.get("id") == invoice_id:
-                inv.update(changes)
-                self._write()
-                return
-        raise KeyError(f"No invoice with id {invoice_id!r}")
+        invoice = self._find_invoice(invoice_id)
+        if invoice is None:
+            raise KeyError(f"No invoice with id {invoice_id!r}")
+        invoice.update(changes)
+        self._write_both_files()
 
     def list_audit_log(self) -> list[dict]:
         return list(self._audit_log)
 
     def append_audit_log(self, entry: AuditLogEntry) -> None:
         self._audit_log.append(asdict(entry))
-        self._write()
+        self._write_both_files()
 
     def has_prior_vendor_invoice_pair(self, vendor: str, invoice_number: str) -> bool:
         """Duplicate-detection lookup (Match Tolerances: Duplicate). Checks the
@@ -73,6 +72,10 @@ class Storage:
             for e in self._audit_log
         )
 
-    def _write(self) -> None:
+    def _write_both_files(self) -> None:
+        """Every mutation rewrites both invoices.json and audit_log.json, even
+        one that only touched one of them -- simplest correct option at this
+        scale (15 invoices), and the name says what actually happens rather
+        than leaving "write" to mean "write the one thing that changed"."""
         self.invoices_path.write_text(json.dumps(self._invoices, indent=2), encoding="utf-8")
         self.audit_log_path.write_text(json.dumps(self._audit_log, indent=2), encoding="utf-8")

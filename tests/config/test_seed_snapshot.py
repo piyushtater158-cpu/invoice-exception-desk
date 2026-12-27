@@ -32,13 +32,10 @@ def _write_fake_snapshot(path, golden_hash="g" * 64, prompt_versions=None):
 
 
 def test_committed_snapshot_is_not_stale_against_current_golden_cases_and_prompts():
-    # The anti-rot test: once seed_snapshot.json is actually committed
-    # (mandatory before deploy, per the plan -- not yet true in this repo
-    # until Phase 10 runs `python -m config.seed_snapshot --write` with a
-    # real key), this must stay green, or the deployed banner would
-    # silently warn on every page load.
-    if not seed_snapshot.SNAPSHOT_PATH.exists():
-        pytest.skip("seed_snapshot.json not committed yet -- written in Phase 10, right before deploy")
+    # The anti-rot test: fixtures/seed_snapshot.json is committed and
+    # mandatory before deploy. This must stay green, or the deployed
+    # banner would silently warn on every page load.
+    assert seed_snapshot.SNAPSHOT_PATH.exists()
     _, _, _, meta = seed_snapshot.load_snapshot()
     assert seed_snapshot.is_stale(meta) is None
 
@@ -62,6 +59,18 @@ def test_snapshot_mode_fails_loudly_when_the_snapshot_file_is_missing(tmp_path):
         seed_snapshot.load_snapshot(path=missing_path)
 
 
+def test_load_snapshot_raises_a_clear_error_on_a_malformed_meta_block(tmp_path):
+    """A renamed/missing field in meta must raise pydantic's own clear
+    validation error, not an opaque TypeError from dict-splat construction."""
+    from pydantic import ValidationError
+
+    path = tmp_path / "seed_snapshot.json"
+    payload = {"meta": {"generated_at": "2026-12-23T00:00:00+00:00"}, "invoices": [], "audit_log": [], "ingestion_demo": []}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValidationError):
+        seed_snapshot.load_snapshot(path=path)
+
+
 def test_is_stale_returns_none_when_golden_cases_and_prompts_match_current(tmp_path):
     path = tmp_path / "seed_snapshot.json"
     _write_fake_snapshot(path, golden_hash=seed_snapshot._current_golden_cases_hash())
@@ -83,13 +92,13 @@ def test_is_stale_flags_a_changed_golden_cases_file(tmp_path):
 def test_is_stale_flags_a_changed_prompt_file(tmp_path):
     path = tmp_path / "seed_snapshot.json"
     tampered_prompts = dict(seed_snapshot._current_prompt_versions())
-    tampered_prompts["extraction_v2"] = "0" * 12  # deliberately wrong hash
+    tampered_prompts["extraction_v4"] = "0" * 12  # deliberately wrong hash
     _write_fake_snapshot(path, golden_hash=seed_snapshot._current_golden_cases_hash(), prompt_versions=tampered_prompts)
     _, _, _, meta = seed_snapshot.load_snapshot(path=path)
 
     reason = seed_snapshot.is_stale(meta)
     assert reason is not None
-    assert "extraction_v2" in reason
+    assert "extraction_v4" in reason
 
 
 def test_snapshot_mode_seeds_from_the_file_without_running_seed_all_or_the_demo_ingestion(tmp_path, monkeypatch):

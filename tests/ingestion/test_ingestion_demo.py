@@ -2,13 +2,12 @@
 document_ingestion.py's shared pipeline (Approach C2) against sample PO/GRN
 documents. Written before the implementation (TDD).
 """
-from llm.llm_client import FixtureLLMClient
-
 from ingestion.ingestion_demo import (
     build_demo_fixture_responses,
     load_demo_cases,
     run_demo_ingestion,
 )
+from llm.llm_client import FixtureLLMClient
 
 
 def test_loads_four_demo_cases():

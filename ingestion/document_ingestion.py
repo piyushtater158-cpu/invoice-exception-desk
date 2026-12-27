@@ -1,7 +1,7 @@
 """Shared ingestion pipeline: LLM parses raw document text into a structured
-schema; a per-field confidence dict (simulated via supplied values until real
-Docling OCR confidence exists) decides whether the result is trustworthy enough
-to use automatically.
+schema; a confidence dict decides whether the result is trustworthy enough
+to use automatically. Real /documents uploads pass Docling's document-level
+score; the 15-invoice golden set still uses simulated per-field values.
 
 Extracted from extraction.py's invoice-specific extract->confidence->route logic
 (D5 / Approach C2 in the design doc) so purchase orders and goods receipts get
@@ -17,14 +17,31 @@ into their own domain vocabulary (e.g. extraction.py's "match"/"manual_entry").
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
 from llm.json_response import parse_json_object
-from llm.llm_client import LLMClient, LLMCallError
+from llm.llm_client import LLMCallError, LLMClient
 
 DEFAULT_CONFIDENCE_THRESHOLD = 0.5
+
+
+def average_confidence(confidence: dict[str, float]) -> float:
+    """The one place this average is computed -- core/match.py (checking a
+    PO/GRN's own ingestion confidence) and core/pipeline.py (an unreadable-scan
+    citation's OCR confidence) both call this instead of each re-deriving it.
+    An empty dict is unlikely in practice (required_fields is never empty) but
+    is guarded here rather than left to raise, so every caller gets the same
+    answer for that edge case too."""
+    if not confidence:
+        return 0.0
+    values = list(confidence.values())
+    if any(math.isnan(v) for v in values):
+        return 0.0
+    return sum(values) / len(values)
 
 
 class IngestionError(Exception):
@@ -38,10 +55,16 @@ class IngestionError(Exception):
 
 @dataclass
 class IngestionResult:
-    status: str  # "ready" | "unverified"
+    status: Literal["ready", "unverified"]
     fields: BaseModel | None
     confidence: dict[str, float]
-    reason: str | None = None  # "low_confidence" | "parse_exception" | "confidence_unavailable" when unverified
+    reason: Literal[
+        "low_confidence",
+        "parse_exception",
+        "confidence_unavailable",
+        "incomplete_extraction",
+        "inconsistent_extraction",
+    ] | None = None
 
 
 def ingest_fields(raw_text: str, llm: LLMClient, schema: type[BaseModel], system_prompt: str) -> BaseModel:
@@ -91,8 +114,14 @@ def ingest_with_routing(
     if confidence_unavailable:
         return IngestionResult(status="unverified", fields=fields, confidence=resolved_confidence, reason="confidence_unavailable")
 
-    average_confidence = sum(resolved_confidence.values()) / len(resolved_confidence)
-    if average_confidence < threshold:
+    # Real uploads carry one document-level score (`{"document": 0.84}`), not
+    # per-field keys. Only fill missing required fields with 0 when the dict
+    # is actually a per-field map; otherwise a ready upload would score 0.
+    if any(field in resolved_confidence for field in required_fields):
+        scored = {field: resolved_confidence.get(field, 0.0) for field in required_fields}
+    else:
+        scored = resolved_confidence
+    if average_confidence(scored) < threshold:
         return IngestionResult(status="unverified", fields=fields, confidence=resolved_confidence, reason="low_confidence")
 
     return IngestionResult(status="ready", fields=fields, confidence=resolved_confidence)

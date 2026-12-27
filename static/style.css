@@ -202,3 +202,55 @@ tbody tr.selected{background:#eef4ff;}
 .runbook-entry p{margin:0; font-size:13px; color:#2a3645; line-height:1.5;}
 
 .empty-state{display:flex; flex-direction:column; align-items:center; justify-content:center; padding:80px 20px; text-align:center; color:var(--muted);}
+
+.ingest-duration-hint{margin:0;}
+.ingest-fixture-note,
+.ingest-upload-panel,
+.ingest-result-panel{margin-bottom:16px;}
+.ingest-confidence-note{margin-top:6px;}
+.ingest-fields{margin:8px 0 6px;}
+.ingest-subhead{margin:16px 0 6px; font-size:14px;}
+.ingest-table-wrap{overflow-x:auto; margin:0 0 12px; border:1px solid var(--line); border-radius:8px;}
+.ingest-grid{width:max-content; min-width:100%;}
+.ingest-grid th, .ingest-grid td{white-space:nowrap; padding:8px 12px;}
+.ingest-issue-list{margin:8px 0 0 18px; padding:0;}
+.ingest-json{margin-top:12px;}
+.ingest-json summary{cursor:pointer; font-weight:600; color:var(--ford-blue);}
+.ingest-json pre{
+  margin:8px 0 0; padding:12px; overflow:auto; max-height:360px;
+  background:#f7f9fc; border:1px solid var(--line); border-radius:8px;
+  font-size:12px; line-height:1.45; white-space:pre-wrap;
+}
+.ingest-divider{border:none; border-top:1px solid var(--line); margin:12px 0;}
+.ingest-samples .note{margin-bottom:12px;}
+#ingest-submit[aria-disabled="true"]{opacity:.55; cursor:default;}
+#ingest-form[hidden]{display:none;}
+.ingest-wait{
+  display:flex; align-items:flex-start; gap:16px;
+}
+.ingest-wait[hidden]{display:none;}
+.ingest-wait-copy strong{
+  display:block; font-size:16px; color:var(--ford-blue); margin-bottom:6px;
+}
+.ingest-wait-copy p{margin:0; font-size:13.5px; line-height:1.55; color:#2a3645;}
+.ingest-spinner{
+  flex:none; width:28px; height:28px; margin-top:2px;
+  border:3px solid var(--line); border-top-color:var(--ford-blue);
+  border-radius:50%;
+  animation:ingest-spin .8s linear infinite;
+}
+@keyframes ingest-spin{to{transform:rotate(360deg);}}
+.ingest-locked select,
+.ingest-locked input,
+.ingest-locked button{opacity:.5; pointer-events:none;}
+.ingest-busy .ingest-duration-hint,
+.ingest-busy noscript{display:none;}
+.ingest-busy .ingest-samples{opacity:.45; pointer-events:none;}
+@media (prefers-reduced-motion: reduce){
+  .ingest-spinner{
+    animation:none;
+    border-radius:6px;
+    border-color:var(--ford-blue);
+    background:var(--ford-blue);
+  }
+}

@@ -44,6 +44,108 @@ explanations look good — **no v2 needed**. This is a genuine real-review resul
 shown, and the reviewer found no defect to fix. v1 stands unless/until a future review
 pass surfaces an actual problem with the explanation text itself.
 
+## extraction_v2.md -> extraction_v3.md, 2026-12-26
+
+Probed against **5 real, non-synthetic invoice/PO samples** (not golden-set
+cases — scanned business documents, hand-transcribed since this machine's
+Windows Application Control policy blocked `torch` at the time, so Docling's
+OCR backend could not run; the LLM-extraction half was run directly against
+the live model, OpenVINO/Phi-4-mini-CPU, the same provider production uses).
+That probe scored transcribed text only. It was not a Docling ingestion eval. Every one
+of the 15 golden cases and 6 hard cases always states an explicit PO
+reference and tax rate and is a single line item (verified by scanning both
+fixture files) — real invoices aren't always so cooperative, and none of the
+following three defects had ever been exercised:
+
+1. **Tax-rate hallucination.** An invoice with no tax/GST line in the source
+   text at all made the model invent `18.0` (India's common GST rate) rather
+   than report it found nothing. Confirmed by hand on a transcribed sample
+   with the explicit rate line removed.
+2. **Inconsistent date normalization.** Despite v2's explicit YYYY-MM-DD
+   instruction, one real sample came back correctly normalized
+   (`"2020-02-19"`) and another did not (`"12-06-2023"`, unchanged from the
+   source's `12/06/2023`) — same prompt, same model, same run.
+3. **Unbounded blended price on multi-line invoices.** A 6-line-item invoice
+   made the model return a derived `unit_price` of `55.294117647058825` — a
+   weighted average, correctly computed in spirit, but with 14 decimal places
+   on a currency field.
+
+Also observed, not a hallucination but an accidental correctness: a missing
+PO reference came back as the prose placeholder `"Not provided"` rather than
+empty — three_way_match's PO lookup still flags it as missing either way
+(any non-matching string does), so this worked, but only by luck, not design.
+
+Fix, `extraction_v3.md`: tells the model to return `null` for an absent tax
+rate (never guess), `""` for an absent PO reference (never a placeholder
+phrase), and to blend + round a multi-line invoice's quantity/price
+explicitly. `InvoiceFields` (`core/extraction.py`) backs every one of these
+with a code-level guarantee that doesn't depend on the model's wording
+compliance: `tax_rate` is now nullable and a null routes the invoice to
+manual_entry (`extract_with_routing`'s new `incomplete_extraction` reason,
+shared with the `/documents/submit` upload path via
+`invoice_is_complete`/`DOCUMENT_TYPES[...].is_complete` — a generic
+`ingest_with_routing` call has no way to know this InvoiceFields-specific
+rule on its own); `invoice_date` is validated through a new
+`parse_flexible_date` (promoted out of `eval_prompts.py`'s private
+`_parse_date`, now shared instead of duplicated) and re-serialized to ISO
+unconditionally; `unit_price`/`tax_rate` are rounded by a `field_validator`
+regardless of what the model returned; `po_reference` normalizes a list of
+common placeholder phrases (`"not provided"`, `"n/a"`, `"none"`, …) to `""`.
+
+Re-verified directly against the live model after the fix, same 5 samples:
+the tax-rate-free sample now returns `tax_rate: None` and routes to
+manual_entry instead of guessing; the multi-line sample's `unit_price` came
+back `47.63`/`2102.5` (2 decimal places); both PO-less samples' date fields
+normalized to ISO on every run, including one case where the model again
+returned the prose placeholder for `po_reference` and the validator caught it
+anyway. Golden set re-verified unaffected (see
+`fixtures/seed_snapshot.json`'s regeneration, same commit): the control case
+(explicit PO, tax rate, single line) extracted identically to before.
+
+Later the same day, RapidOCR moved to the onnxruntime backend so those five
+image files can go through Docling. `python -m evaluation.eval_ingestion`
+now scores conversion, labeled extraction, and routing on the original
+images (`fixtures/real_samples/`). That run is logged in
+`docs/MODEL_EVAL_LOG.md` and is not a golden-set score.
+
+## extraction_v3.md -> extraction_v4.md, 2026-12-27
+
+The 2026-12-26 real-sample ingestion eval converted 5/5 and found every OCR
+anchor, but mean labeled extraction was 0.41. The extractor was given
+flattened Docling `export_to_text()` output, which dropped furniture and
+picture text (`Fountainhead A+E` on IN1, `FOOBAR LABS` on PO1) and left the
+model to invent vendors, customer-party roles, and multi-line blends.
+
+Fix, prompt side: `extraction_v4.md`, `po_ingestion_v2.md`, and
+`grn_ingestion_v2.md` now accept either plain text or the Docling toolkit
+JSON (text blocks, tables, parsed line items, code-computed totals,
+consistency). Vendor is the issuing letterhead, never BILL TO / ORDER TO /
+an email. Invoice `po_reference` is a purchase-order number only. If
+`consistency.ok` is true, copy `totals.quantity` and
+`totals.blended_unit_price`; if it is false, do not invent a blend from
+broken line math. Code still overlays blended quantity and unit price when
+line arithmetic closes, and routes `inconsistent_extraction` when it does
+not. Match stays on those two blended figures.
+
+The 2026-12-27 Phi-4-mini CPU re-run (`eval_results/ingestion-20261227-182705`)
+converted 5/5, routing 5/5, mean labeled extraction 0.76. That is not a
+golden-set score. Remaining honest misses are OCR, not prompt wording:
+PO1 reads `001` as `00s` and garbles line math; PO2 reads one amount as
+5955.00 and guesses tax 18 against the printed 10.
+
+## po_ingestion_v1.md -> po_ingestion_v2.md, 2026-12-27
+
+Same real-sample gap as extraction_v4: the PO extractor now reads the
+toolkit JSON, names letterhead versus ORDER TO / CLIENT INFORMATION, and
+copies blended totals only when consistency closes. Live default is
+`po_ingestion_v2`.
+
+## grn_ingestion_v1.md -> grn_ingestion_v2.md, 2026-12-27
+
+The goods-receipt prompt now accepts the same toolkit JSON and copies
+`totals.quantity` into `quantity_received` when that figure is present.
+Live default is `grn_ingestion_v2`.
+
 ## explainer_v1.md and judge_v1.md — source-citation wiring, 2026-12-23
 
 Not a quality-iteration change (no rejection surfaced a defect) — a scope gap found by

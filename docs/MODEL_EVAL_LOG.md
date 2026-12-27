@@ -9,7 +9,9 @@ are not a production-accuracy claim. The live scorecard explanation figure
 is the serving model grading its own notes, not this judge.
 
 `eval_results/` is gitignored. Raw reports still on disk:
-`20261223-143346`, `20261223-144801`, `20261223-214501`. The 2026-12-22
+`20261223-143346`, `20261223-144801`, `20261223-214501`,
+`ingestion-20261226-235604`, and the 2026-12-27 ingestion reports through
+`ingestion-20261227-182705`. The 2026-12-22
 reports `20261222-191058`, `20261222-192832`, `20261222-214818`, and
 `gpt-4o-mini-compare.json` are no longer in that folder. Those rows were
 recovered from the reports as read during the 2026-12-22 session.
@@ -23,6 +25,7 @@ recovered from the reports as read during the 2026-12-22 session.
 | Cloud compare | `openai/gpt-4o-mini` on the same cases and the same judge |
 | Prompt probe | `hard-05` date read, then a full re-sweep after `extraction_v2` |
 | Deploy check | Three real Cloud Run uploads. Field match only. Not a golden sweep |
+| Real-document ingestion | Five template image files: Docling OCR, labeled extraction, ingestion routing. Not golden 14/14 and not three-way match |
 
 ## Events
 
@@ -41,6 +44,10 @@ recovered from the reports as read during the 2026-12-22 session.
 | 2026-12-23 | Explainer and judge wired to a deterministic `source_ref`. Not a score change. |
 | 2026-12-23 16:15Z | OpenVINO Phi-4-mini INT4, `20261223-214501`. README cites this file as the local CPU measurement (p50 4.98s, p95 6.50s). The report's `runtime` field says `openvino-npu` because `eval_local.py` writes that label for every OpenVINO run. Processor is blank. |
 | 2026-12-23 | Cloud Run revision `invoice-exception-desk-00004-vws`, Phi-4-mini on CPU. Three real uploads extracted every field. Warm upload ~22-24s. Not a 14-case sweep. |
+| 2026-12-26 | `extraction_v3` probed on hand-transcribed text from five real samples. Docling OCR was not in that probe. |
+| 2026-12-26 | RapidOCR switched from torch to onnxruntime after `IN1.png` failed on torch 2.16 (`weights_only` / legacy `.pth`). |
+| 2026-12-26 | `eval_ingestion` on Phi-4-mini CPU: converted 5/5, OCR anchors 5/5, parsed 5/5, routing 5/5, mean labeled extraction 0.41. Report `eval_results/ingestion-20261226-235604`. Not a golden sweep. `/documents/submit` of `IN1.png` returned unverified / incomplete_extraction, tax_rate null. |
+| 2026-12-27 | Toolkit JSON + `extraction_v4` / `po_ingestion_v2` / `grn_ingestion_v2`. `eval_ingestion` on Phi-4-mini CPU: converted 5/5, OCR 5/5, parsed 5/5, routing 5/5, mean labeled extraction 0.76. Report `eval_results/ingestion-20261227-182705`. IN1 1.00 unverified/incomplete_extraction; IN2 1.00 ready; PO1 0.20 unverified/inconsistent_extraction (OCR `00s`, garbled line math); PO2 0.60 unverified/inconsistent_extraction (OCR amount 5955, tax 18 vs printed 10); PO3 1.00 ready. Not a golden sweep. |
 
 Selection in these reports used the smallest download that passed the golden bars. Later quality review preferred Phi-4-mini notes. `qwen3.5:4b` also judged its own notes, so its explanation score is not independent.
 
@@ -100,4 +107,21 @@ Phi-4-mini NPU missed `hard-05` date and unit price. The note invented $17,000 a
 
 All three parsed 100% and passed the figure check. `20261223-143346` missed only the `hard-05` date. `20261223-214501` got the date right and missed `hard-05` unit price; match on that case was `price_mismatch` instead of the expected tax flag.
 
-Current code defaults, separate from these scores: production README path is OpenVINO Phi-4-mini INT4 on CPU. `app.py` `LOCAL_MODEL_DEFAULT` is still `qwen2.5:1.5b`. README Option A2 still names Coder-1.5B as the NPU model.
+Current code defaults, separate from these scores: production README path is OpenVINO Phi-4-mini INT4 on CPU. `app.py` `LOCAL_MODEL_DEFAULT` is `phi4-mini`, and `OPENVINO_MODEL_DEFAULT` is `models/openvino/Phi-4-mini-instruct-int4-gq-ov`. README Option A2 still names Coder-1.5B as the NPU model.
+
+## 2026-12-27 real-document ingestion — `ingestion-20261227-182705`
+
+Phi-4-mini INT4 on CPU, Docling 2.159.1, toolkit JSON, `extraction_v4`.
+Not golden 14/14 and not three-way match.
+
+| Case | Extract | Routing | Status |
+|---|---:|---|---|
+| `real-in1` | 1.00 | yes | unverified / incomplete_extraction |
+| `real-in2` | 1.00 | yes | ready |
+| `real-po1` | 0.20 | yes | unverified / inconsistent_extraction |
+| `real-po2` | 0.60 | yes | unverified / inconsistent_extraction |
+| `real-po3` | 1.00 | yes | ready |
+
+Converted 5/5, OCR anchors 5/5, parsed 5/5, routing 5/5, mean labeled
+extraction 0.76. The 2026-12-26 run of the same five files scored 0.41
+before the toolkit path.

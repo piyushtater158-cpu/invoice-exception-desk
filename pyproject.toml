@@ -11,6 +11,8 @@ dependencies = [
     "jinja2>=3.1",
     "python-multipart>=0.0.9",
     "docling>=2.100",
+    # RapidOCR OCR backend pinned in docling_adapter.py (onnxruntime, not torch).
+    "onnxruntime>=1.17",
     # CPU-only local model serving (llm_client.OpenVINOClient) -- the
     # deployed container's default production provider, not an optional
     # NPU-only dev feature anymore. openvino's CPU plugin ships in the base
@@ -23,6 +25,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.8",
 ]
 
 [tool.setuptools]
@@ -35,3 +38,16 @@ py-modules = ["app", "paths"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# mimetypes.add_type() at app.py:24 must run before the fastapi import below
+# it registers the .woff2 MIME type before Starlette's StaticFiles looks it
+# up at import time. Deliberate; see app.py:18-23.
+"app.py" = ["E402"]

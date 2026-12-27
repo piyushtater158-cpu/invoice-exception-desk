@@ -6,6 +6,7 @@ __pycache__/
 *.pyc
 *.egg-info/
 .venv/
+.coverage
 
 # Runtime-seeded app state (regenerated on every startup from golden_cases.json)
 .data/

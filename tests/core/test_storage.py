@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from core.storage import Storage, AuditLogEntry
+from core.storage import AuditLogEntry, Storage
 
 
 @pytest.fixture

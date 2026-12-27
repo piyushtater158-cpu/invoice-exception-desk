@@ -2,8 +2,8 @@
 from evaluation.golden_set import (
     ExceptionType,
     load_golden_cases,
-    load_purchase_orders,
     load_goods_receipts,
+    load_purchase_orders,
 )
 
 
@@ -111,6 +111,21 @@ def test_load_purchase_orders_skips_a_malformed_row_instead_of_crashing(tmp_path
     monkeypatch.setattr(golden_set, "PURCHASE_ORDERS_PATH", bad_csv)
     pos = load_purchase_orders()
     assert [po.po_number for po in pos] == ["PO-OK"]  # bad row skipped, good row kept
+
+
+def test_load_purchase_orders_prints_the_skip_count_not_a_silent_drop(tmp_path, monkeypatch, capsys):
+    """Regression test: a malformed-CSV that drops every row must be
+    distinguishable from a genuinely empty feed, not silently indistinguishable."""
+    from evaluation import golden_set
+
+    bad_csv = tmp_path / "purchase_orders.csv"
+    bad_csv.write_text(
+        "po_number,vendor,quantity,unit_price,tax_rate\nPO-BAD,Broken Vendor,not-a-number,100.0,18.0\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(golden_set, "PURCHASE_ORDERS_PATH", bad_csv)
+    assert load_purchase_orders() == []
+    assert "skipped 1 malformed row" in capsys.readouterr().out
 
 
 def test_load_goods_receipts_skips_a_malformed_row_instead_of_crashing(tmp_path, monkeypatch):

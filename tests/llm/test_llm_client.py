@@ -121,6 +121,19 @@ def test_openvino_client_sends_chat_and_json_schema():
     assert '"title": "InvoiceFields"' in pipeline.calls[0]["schema"]
 
 
+def test_openvino_client_raises_when_generate_returns_no_texts():
+    class _EmptyPipeline:
+        def generate(self, chat, config):
+            class Result:
+                texts = []
+
+            return Result()
+
+    client = OpenVINOClient(model="unused", pipeline=_EmptyPipeline(), genai_module=_FakeGenAI)
+    with pytest.raises(LLMCallError, match="empty message"):
+        client.complete(system="extract", user="invoice")
+
+
 def test_openvino_client_device_cpu_passes_through_unchanged():
     # The Cloud Run deploy's production default is device="CPU" (Dockerfile's
     # LOCAL_DEVICE=CPU) -- never exercised anywhere before this (every prior

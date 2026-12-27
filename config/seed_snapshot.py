@@ -23,22 +23,27 @@ surfaces a warning rather than silently serving stale numbers forever.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
-from dataclasses import asdict, dataclass
+import os
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
-from paths import SNAPSHOT_PATH, PROMPTS_DIR
+from pydantic import BaseModel
+
+from llm.prompt_loader import prompt_path
+from paths import GOLDEN_CASES_PATH, SNAPSHOT_PATH
 
 # The prompt files actually loaded at seed time (extraction.py/explainer.py/
 # eval_prompts.py/ingestion_demo.py's load_prompt() calls) -- kept as an
 # explicit list here rather than scanning prompts/*.md, since a file this
 # module doesn't hash changing should never silently mark the snapshot
 # stale, and a file it does hash not changing should never silently miss one.
-TRACKED_PROMPTS = ["extraction_v2", "explainer_v1", "judge_v1", "po_ingestion_v1", "grn_ingestion_v1"]
+TRACKED_PROMPTS = ["extraction_v4", "explainer_v1", "judge_v1", "po_ingestion_v2", "grn_ingestion_v2"]
 
 
-@dataclass
-class SnapshotMeta:
+class SnapshotMeta(BaseModel):
     generated_at: str
     provider: str  # app.state.mode at generation time: "local" | "fixture"
     model: str | None
@@ -52,19 +57,17 @@ def _sha256_file(path: Path) -> str:
 
 
 def _current_golden_cases_hash() -> str:
-    from paths import GOLDEN_CASES_PATH
-
     return _sha256_file(GOLDEN_CASES_PATH)
 
 
 def _current_prompt_versions() -> dict[str, str]:
     """Hashes each tracked prompt file's actual content, not just its
-    filename -- an in-place edit to extraction_v2.md must mark the snapshot
-    stale just as surely as swapping in an extraction_v3.md would."""
+    filename -- an in-place edit to extraction_v4.md must mark the snapshot
+    stale just as surely as swapping in a later extraction_vN.md would."""
     return {
-        name: _sha256_file(PROMPTS_DIR / f"{name}.md")[:12]
+        name: _sha256_file(prompt_path(name))[:12]
         for name in TRACKED_PROMPTS
-        if (PROMPTS_DIR / f"{name}.md").exists()
+        if prompt_path(name).exists()
     }
 
 
@@ -95,12 +98,10 @@ def write_snapshot(path: Path | None = None) -> None:
 
     Imports app lazily, inside this function, not at module scope: app.py
     imports this module at module scope to read a committed snapshot, and a
-    module-scope import here would make that circular."""
-    import os
-
-    os.environ.setdefault("SEED_SOURCE", "live")
-    import importlib
-
+    module-scope import here would make that circular. (docling is also
+    imported lazily, but only because it's an optional dependency to probe,
+    not because of any circularity.)"""
+    os.environ["SEED_SOURCE"] = "live"
     import app as app_module
 
     importlib.reload(app_module)  # fresh startup even if some earlier
@@ -114,8 +115,6 @@ def write_snapshot(path: Path | None = None) -> None:
             "so the local model (LLM_PROVIDER=ollama/openvino) actually runs before running --write."
         )
 
-    from datetime import datetime, timezone
-
     try:
         import docling
 
@@ -124,7 +123,7 @@ def write_snapshot(path: Path | None = None) -> None:
         docling_version = None
 
     meta = SnapshotMeta(
-        generated_at=datetime.now(timezone.utc).isoformat(),
+        generated_at=datetime.now(UTC).isoformat(),
         provider=state.mode,
         model=state.model_name,
         prompt_versions=_current_prompt_versions(),
@@ -133,7 +132,7 @@ def write_snapshot(path: Path | None = None) -> None:
     )
 
     payload = {
-        "meta": asdict(meta),
+        "meta": meta.model_dump(),
         "invoices": state.storage.list_invoices(),
         "audit_log": state.storage.list_audit_log(),
         "ingestion_demo": state.ingestion_demo,
@@ -141,7 +140,20 @@ def write_snapshot(path: Path | None = None) -> None:
     (path or SNAPSHOT_PATH).write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
-def load_snapshot(path: Path | None = None) -> tuple[list[dict], list[dict], list[dict], SnapshotMeta]:
+class SnapshotPayload(NamedTuple):
+    """Three same-shaped list[dict]s in a row is exactly the kind of thing a
+    positional-only tuple return hides a silent swap of -- naming them still
+    lets every existing `a, b, c, meta = load_snapshot()` call site unpack
+    this unchanged (a NamedTuple is a tuple), while a future caller can use
+    `.invoices`/`.audit_log`/`.ingestion_demo`/`.meta` instead."""
+
+    invoices: list[dict]
+    audit_log: list[dict]
+    ingestion_demo: list[dict]
+    meta: SnapshotMeta
+
+
+def load_snapshot(path: Path | None = None) -> SnapshotPayload:
     """Raises loudly, not silently, if SEED_SOURCE=snapshot is requested
     with no snapshot file on disk -- a missing snapshot is a deploy-time
     configuration error, not something that should fall back to an empty
@@ -154,8 +166,8 @@ def load_snapshot(path: Path | None = None) -> tuple[list[dict], list[dict], lis
             "then commit seed_snapshot.json."
         )
     payload = json.loads(path.read_text(encoding="utf-8"))
-    meta = SnapshotMeta(**payload["meta"])
-    return payload["invoices"], payload["audit_log"], payload["ingestion_demo"], meta
+    meta = SnapshotMeta.model_validate(payload["meta"])
+    return SnapshotPayload(payload["invoices"], payload["audit_log"], payload["ingestion_demo"], meta)
 
 
 if __name__ == "__main__":

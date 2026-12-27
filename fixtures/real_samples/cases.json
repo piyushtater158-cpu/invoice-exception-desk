@@ -1,0 +1,87 @@
+{
+  "_comment": "Real template invoices/POs for the ingestion eval (evaluation/eval_ingestion.py). Ground truth is hand-labeled from the page images, not from an OCR dump. These are not golden-set cases and are not scored against data/purchase_orders.csv. Only fields the page actually states are listed in expected; omitted keys are not scored. expected_ingest_* is the routing a correct extraction of this page should produce.",
+  "cases": [
+    {
+      "id": "real-in1",
+      "filename": "IN1.png",
+      "doc_type": "invoice",
+      "ocr_must_contain": ["GALT-009", "11,812.50"],
+      "expected": {
+        "vendor": "Fountainhead A+E",
+        "invoice_number": "GALT-009",
+        "invoice_date": "2013-08-31",
+        "po_reference": "",
+        "tax_rate": null
+      },
+      "expected_ingest_status": "unverified",
+      "expected_ingest_reason": "incomplete_extraction",
+      "notes": "No GST/tax rate is printed. OUR PROJECT NO. 2012-0001 is not a purchase-order reference. Multi-line professional-services quantities are not a single integer, so quantity and unit_price are unlabeled."
+    },
+    {
+      "id": "real-in2",
+      "filename": "IN2.jpg",
+      "doc_type": "invoice",
+      "ocr_must_contain": ["1000-15088", "12/06/2023", "10%"],
+      "expected": {
+        "vendor": "CLEANING SERVICES",
+        "invoice_number": "1000-15088",
+        "invoice_date": "2023-06-12",
+        "po_reference": "",
+        "quantity": 18,
+        "unit_price": 46.94,
+        "tax_rate": 10.0
+      },
+      "expected_ingest_status": "ready",
+      "expected_ingest_reason": null,
+      "notes": "Six line items, quantities 3+2+1+1+8+3=18. Taxable amount after the $50 discount is $845.00; blended unit_price is 845/18 rounded to 2 decimals. Date 12/06/2023 is labeled DD-MM per extraction_v4. No PO is printed. A ready ingest would still miss the golden PO feed; this eval does not score three-way match."
+    },
+    {
+      "id": "real-po1",
+      "filename": "PO1.jpg",
+      "doc_type": "po",
+      "ocr_must_contain": ["Purchase Order"],
+      "expected": {
+        "po_number": "001",
+        "vendor": "FOOBAR LABS",
+        "quantity": 20,
+        "unit_price": 10000.0,
+        "tax_rate": 18.0
+      },
+      "expected_ingest_status": "unverified",
+      "expected_ingest_reason": "inconsistent_extraction",
+      "notes": "The form labels the document number Invoice No: 001. Two lines of quantity 10 at rate 10,000. GST 18% is printed. Scan quality is weaker than the other samples: OCR reads 001 as 00s and the recovered line math does not close, so the consistency gate routes unverified rather than ready."
+    },
+    {
+      "id": "real-po2",
+      "filename": "PO2.png",
+      "doc_type": "po",
+      "ocr_must_contain": ["123456/22", "FASHION QUEEN"],
+      "expected": {
+        "po_number": "123456/22",
+        "vendor": "FASHION QUEEN",
+        "quantity": 5,
+        "unit_price": 713.0,
+        "tax_rate": 10.0
+      },
+      "expected_ingest_status": "unverified",
+      "expected_ingest_reason": "inconsistent_extraction",
+      "notes": "Four lines, quantities 1+1+2+1=5. Subtotal $3,565.00 / 5 = $713.00 blended unit price. Taxes 10% are printed. OCR reads one amount as 5955.00, so line math does not close and the consistency gate routes unverified rather than ready."
+    },
+    {
+      "id": "real-po3",
+      "filename": "PO3.png",
+      "doc_type": "po",
+      "ocr_must_contain": ["521793", "3,350.00"],
+      "expected": {
+        "po_number": "521793",
+        "vendor": "<Company Name>",
+        "quantity": 900,
+        "unit_price": 3.72,
+        "tax_rate": 12.0
+      },
+      "expected_ingest_status": "ready",
+      "expected_ingest_reason": null,
+      "notes": "Vendor on the page is the placeholder <Company Name>. Six lines totaling 900 units; subtotal $3,350.00 / 900 = $3.72. Sales Tax (%) is 12. Date is the placeholder mm/dd/yyyy and is not a PO schema field."
+    }
+  ]
+}

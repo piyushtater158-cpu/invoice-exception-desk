@@ -2,25 +2,22 @@
 
 ## Open
 
-### Torch-free Docling image (investigation, not started)
+None.
 
-**What:** `docling` 2.159.1 is a thin wrapper over `docling-slim[standard]`,
-which is what pulls in `torch`/`torchvision`. A torch-free image is
-theoretically reachable via `docling-slim`'s finer-grained extras
-(`convert-core,format-pdf,format-office,feat-ocr-rapidocr-onnx,models-onnxruntime,cli`)
-with `LayoutOptions.engine_options.engine_type = ONNXRUNTIME` and
-`do_table_structure=False` (TableFormer itself runs through
-`docling-ibm-models`, which is torch — there is no documented ONNX path for
-it in this version).
+## Deferred
 
-**Why not done now:** trades ~400MB of image size for an unverified ONNX
-layout path and losing table structure on documents that are literally
-tables (invoices/POs/GRNs) — not a clear win for this project's scale.
-CPU-only torch (the Dockerfile's current approach) already avoids the real
-cost (~2.5-3GB of unused CUDA wheels).
+### Torch-free Docling image — deferred, 2026-12-27
 
-**Effort:** M to verify feasibility, uncertain to implement
-**Priority:** P3
+Was: investigate a torch-free Cloud Run image via `docling-slim`'s
+finer-grained extras, ONNX layout, and `do_table_structure=False`.
+
+**Why deferred:** CPU-only torch (the Dockerfile's current approach)
+already avoids the real cost (~2.5-3GB of unused CUDA wheels). TableFormer
+still runs through `docling-ibm-models`, which is torch, and invoices/POs/GRNs
+are tabular, so turning table structure off is a quality loss for a modest
+image-size cut this deploy does not currently need. RapidOCR already runs on
+onnxruntime. Not a silent drop: revisit only if a later Docling release
+ships a documented ONNX TableFormer path.
 
 ## Completed
 
@@ -35,10 +32,10 @@ for NPU/GPU) now also runs on CPU, serving `OpenVINO/Phi-4-mini-instruct-
 int4-gq-ov` baked into the Cloud Run image at build time (`Dockerfile`'s
 `huggingface_hub.snapshot_download` step, same idiom as Docling's
 pre-baked weights). `LLM_PROVIDER=openvino`/`LOCAL_DEVICE=CPU` are the
-image's own `ENV` defaults — no resolver code changed (`app.py:80-86`).
-`--memory` moved 4Gi → 8Gi after a local measurement found the OpenVINO
-pipeline alone peaks at ~4.64GB RSS, which wasn't going to fit alongside
-Docling's own footprint.
+image's own `ENV` defaults — the resolver in `app.py` already accepted
+those values. `--memory` moved 4Gi → 8Gi after a local measurement found
+the OpenVINO pipeline alone peaks at ~4.64GB RSS, then to **16Gi / 4 vCPU**
+after the 2026-12-26 onnxruntime OCR redeploy OOMed at 8Gi (8232 MiB used).
 
 **Confirmed by the real redeploy, 2026-12-23**: revision
 `invoice-exception-desk-00004-vws` carries zero env vars (Dockerfile
@@ -48,19 +45,20 @@ in logs are historical audit metadata from the now-removed previous
 config, not live traffic. Real numbers, not predictions: first upload
 after a cold start ~144s (two models' worth of one-time load now, not
 one), warm ~22-24s per upload — notably slower than this machine's local
-p50 of 4.98s for the same model, which is itself worth knowing: Cloud
-Run's 2 vCPU is evidently weaker/more throttled for this workload than a
-dedicated laptop core. See README's "CPU-only, no external model routing"
-section for the full numbers.
+p50 of 4.98s for the same model, which is itself worth knowing: that
+revision's 2 vCPU was evidently weaker/more throttled for this workload
+than a dedicated laptop core. The current deploy command is `--memory=16Gi
+--cpu=4`. See README's "CPU-only, no external model routing" section for
+the full numbers.
 
 ### Render free-tier cold-start mitigation — no longer applicable
 
 Was: add an uptime ping to keep a Render free-tier instance warm. Moot —
 the deploy target moved to Google Cloud Run (Render's free tier can't run
 Docling+torch at all), and the 15-invoice demo seed now boots from a
-committed snapshot (`SEED_SOURCE=snapshot`, see `seed_snapshot.py`) rather
-than a live LLM re-run, so a cold start is seconds, not the ~30-50s this
-item existed to paper over. Nothing left to warm-ping.
+committed snapshot (`SEED_SOURCE=snapshot`, see `config/seed_snapshot.py`)
+rather than a live LLM re-run, so a cold start is seconds, not the ~30-50s
+this item existed to paper over. Nothing left to warm-ping.
 
 ### Live-mode startup time makes it unsafe for a cold restart — resolved
 
@@ -70,16 +68,16 @@ Cloud Run's scale-to-zero (every cold start would re-run it and re-spend
 real API credits) the same way it was unsafe against Render's free-tier
 idle-instance recycling.
 
-**Resolution:** `seed_snapshot.py` bakes a dated, real (non-fixture) run of
-the pipeline once; `SEED_SOURCE=snapshot` (the Dockerfile's default) loads
-it at boot instead of calling the LLM. `is_stale()` warns in the UI banner
-if `golden_cases.json` or a tracked prompt file changes after the snapshot
-was written, so this can't silently rot into serving stale numbers forever.
-`/documents/submit` (real uploads) is untouched — always live, regardless
-of `SEED_SOURCE`. Making `seed_all` itself concurrent (the alternative fix
-considered previously) is no longer needed: the snapshot makes it moot for
-the deployed instance, and local dev's `SEED_SOURCE=live` default (real,
-recomputed every startup) is unaffected either way.
+**Resolution:** `config/seed_snapshot.py` bakes a dated, real (non-fixture)
+run of the pipeline once; `SEED_SOURCE=snapshot` (the Dockerfile's default)
+loads it at boot instead of calling the LLM. `is_stale()` warns in the UI
+banner if `golden_cases.json` or a tracked prompt file changes after the
+snapshot was written, so this can't silently rot into serving stale numbers
+forever. `/documents/submit` (real uploads) is untouched — always live,
+regardless of `SEED_SOURCE`. Making `seed_all` itself concurrent (the
+alternative fix considered previously) is no longer needed: the snapshot
+makes it moot for the deployed instance, and local dev's `SEED_SOURCE=live`
+default (real, recomputed every startup) is unaffected either way.
 
 ### Docling's install weight may break the build/runtime — resolved, confirmed by the real deploy
 
@@ -105,6 +103,7 @@ PDF (`sample_purchase_order.pdf`) came back Ready at confidence 0.69; a
 plain `.txt` came back Unverified/confidence_unavailable; a sparse scan
 came back Unverified/low_confidence. Zero ERROR-severity logs. See
 README's Deployment section for the full measured results. One thing
-local testing didn't catch: the Cloud Run service's default compute
-service account needed Secret Manager access granted explicitly before
-the revision would start.
+local testing didn't catch on that first OpenRouter-era deploy: the Cloud
+Run service's default compute service account needed Secret Manager access
+granted explicitly before the revision would start. The current deploy
+needs no Secret Manager binding.

@@ -15,9 +15,8 @@ import re
 import statistics
 import subprocess
 import sys
-import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -26,7 +25,7 @@ from config.env_loader import load_project_env
 from core.explainer import explain_exception
 from core.extraction import extract_with_routing
 from core.match import three_way_match
-from core.storage import Storage
+from core.pipeline import build_throwaway_storage
 from evaluation.eval_prompts import (
     JudgeError,
     judge_explanation_quality,
@@ -39,12 +38,10 @@ from evaluation.golden_set import (
     load_goods_receipts,
     load_hard_eval_cases,
     load_purchase_orders,
-    load_seed_audit_log,
 )
 from llm.llm_client import LLMCallError, OllamaClient, OpenVINOClient
-from paths import EVAL_RESULTS_DIR, PROJECT_ROOT
+from paths import EVAL_RESULTS_DIR, PROJECT_ROOT, resolve_under_project_root
 
-RESULTS_DIR = EVAL_RESULTS_DIR
 OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags"
 
 DEFAULT_MODELS = [
@@ -91,7 +88,6 @@ def figures_in_text(text: str) -> list[str]:
 
 
 def explanation_covers_detail_figures(explanation: str, detail: str) -> bool:
-    haystack = explanation.replace(",", "")
     haystack_numbers = set(figures_in_text(explanation))
     for figure in figures_in_text(detail):
         variants = {figure}
@@ -102,12 +98,12 @@ def explanation_covers_detail_figures(explanation: str, detail: str) -> bool:
                 variants.add(f"{float(figure):.2f}")
             except ValueError:
                 pass
-        if any(variant and variant in haystack for variant in variants):
-            continue
         try:
             target = float(figure)
         except ValueError:
             return False
+        if any(variant in haystack_numbers for variant in variants):
+            continue
         if not any(abs(float(candidate) - target) < 1e-9 for candidate in haystack_numbers):
             return False
     return True
@@ -135,18 +131,28 @@ def resolve_installed_name(requested: str, installed: dict[str, dict]) -> str | 
     return None
 
 
+def _ollama_ps_rows(ps_output: str) -> list[list[str]]:
+    """Tokenized data rows from `ollama ps`'s table, header and blank lines
+    already dropped -- the one place that output is parsed, reused by both
+    ollama_processor_for (one model's PROCESSOR column) and run_sweep's own
+    "stop everything currently loaded" step (every row's NAME column)."""
+    lines = ps_output.strip("\n").splitlines()
+    return [tokens for row in lines[1:] for tokens in [row.split()] if tokens]
+
+
 def ollama_processor_for(model_name: str, ps_output: str) -> str | None:
     """Parse `ollama ps`'s PROCESSOR column for one loaded model (e.g. "100% GPU",
     "42%/58% CPU/GPU", "100% CPU"). Returns None if the model isn't currently
     loaded -- never assume GPU or CPU when nothing was actually observed."""
-    lines = ps_output.strip("\n").splitlines()
-    for row in lines[1:]:  # skip the NAME/ID/SIZE/... header row
-        tokens = row.split()
-        if not tokens:
-            continue
+    for tokens in _ollama_ps_rows(ps_output):
         if tokens[0] in (model_name, f"{model_name}:latest") and len(tokens) >= 6:
             return f"{tokens[4]} {tokens[5]}"
     return None
+
+
+def loaded_ollama_model_names(ps_output: str) -> list[str]:
+    """Every model name `ollama ps` currently reports as loaded."""
+    return [tokens[0] for tokens in _ollama_ps_rows(ps_output)]
 
 
 def pull_model(name: str) -> tuple[bool, str]:
@@ -171,11 +177,8 @@ def is_openvino_model(name: str) -> bool:
 
 
 def openvino_model_dir(name: str) -> Path:
-    raw = name[len(OPENVINO_PREFIX) :] if is_openvino_model(name) else name
-    path = Path(raw)
-    if not path.is_absolute():
-        path = PROJECT_ROOT / path
-    return path
+    raw = name.removeprefix(OPENVINO_PREFIX) if is_openvino_model(name) else name
+    return resolve_under_project_root(raw)
 
 
 def directory_size_bytes(path: Path) -> int | None:
@@ -200,13 +203,6 @@ def model_size_bytes(name: str, installed: dict[str, dict]) -> int | None:
 
 def readable_cases(cases: list[GoldenCase]) -> list[GoldenCase]:
     return [c for c in cases if c.exception_type.value != "unreadable_scan"]
-
-
-def _fresh_storage() -> Storage:
-    tmp = Path(tempfile.mkdtemp())
-    storage = Storage(invoices_path=tmp / "invoices.json", audit_log_path=tmp / "audit_log.json")
-    storage.seed(invoices=[], audit_log=[e.model_dump() for e in load_seed_audit_log()])
-    return storage
 
 
 def evaluate_cases(
@@ -246,7 +242,14 @@ def evaluate_cases(
         row["extraction_score"] = comparison.overall_score
         row["field_correct"] = comparison.field_correct
 
-        storage = _fresh_storage()
+        if routing.routed_to != "match":
+            row["match_status"] = routing.routed_to
+            row["match_exception"] = routing.reason
+            row["match_agreed"] = False
+            per_case.append(row)
+            continue
+
+        storage = build_throwaway_storage()
         po = pos.get(routing.fields.po_reference)
         grn = grns.get(routing.fields.po_reference)
         match_result = three_way_match(routing.fields, po=po, grn=grn, storage=storage)
@@ -426,10 +429,8 @@ def run_sweep(models: list[str], judge_model: str, pull: bool) -> dict:
             # including the frozen judge, then reload the judge after the NPU run.
             try:
                 loaded = subprocess.run(["ollama", "ps"], check=False, capture_output=True, text=True, timeout=15)
-                for line in loaded.stdout.splitlines()[1:]:
-                    name = line.split()[0] if line.strip() else ""
-                    if name and name != "NAME":
-                        subprocess.run(["ollama", "stop", name], check=False, capture_output=True, text=True, timeout=30)
+                for name in loaded_ollama_model_names(loaded.stdout):
+                    subprocess.run(["ollama", "stop", name], check=False, capture_output=True, text=True, timeout=30)
             except (FileNotFoundError, subprocess.TimeoutExpired):
                 pass
             model_dir = openvino_model_dir(requested)
@@ -515,7 +516,7 @@ def run_sweep(models: list[str], judge_model: str, pull: bool) -> dict:
 
     selection = select_winner(model_reports)
     return {
-        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "judge_model": judge_installed,
         "bars": {
             "json_parse_rate": JSON_PARSE_BAR,
@@ -535,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-npu", action="store_true", help="Also score local OpenVINO models on Intel AI Boost")
     parser.add_argument("--judge-model", default=JUDGE_MODEL_DEFAULT)
     parser.add_argument("--pull", action="store_true", help="Pull missing models before scoring")
-    parser.add_argument("--out-dir", default=str(RESULTS_DIR))
+    parser.add_argument("--out-dir", default=str(EVAL_RESULTS_DIR))
     args = parser.parse_args(argv)
 
     models = list(args.models) if args.models is not None else list(DEFAULT_MODELS)

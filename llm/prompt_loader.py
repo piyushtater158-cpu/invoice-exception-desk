@@ -1,13 +1,21 @@
 """Loader for prompts/*.md. Keeps prompt text in versioned files, not hardcoded
-strings in .py modules, so prompt iteration (v1 -> v2 -> v3) means editing a
-markdown file and is visible in prompts/CHANGELOG.md — not buried in a diff."""
+strings in .py modules, so prompt iteration (v1 -> v2 -> v3 -> v4) means
+editing a markdown file and is visible in prompts/CHANGELOG.md — not buried
+in a diff."""
 from __future__ import annotations
+
+from pathlib import Path
 
 from paths import PROMPTS_DIR
 
 
+def prompt_path(name: str) -> Path:
+    """The one place `name -> prompts/{name}.md` is spelled out -- also used
+    by config/seed_snapshot.py to hash the same files this loader reads."""
+    return PROMPTS_DIR / f"{name}.md"
+
+
 def load_prompt(name: str) -> str:
-    path = PROMPTS_DIR / f"{name}.md"
-    if not path.exists():
-        raise FileNotFoundError(f"No prompt file at {path}")
-    return path.read_text(encoding="utf-8").strip()
+    # read_text already raises FileNotFoundError naming this exact path --
+    # an extra exists() check before it would only add a TOCTOU-prone stat.
+    return prompt_path(name).read_text(encoding="utf-8").strip()

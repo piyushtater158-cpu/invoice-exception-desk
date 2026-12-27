@@ -5,24 +5,37 @@ LLM extractor. Written before the implementation (TDD).
 Most tests mock the converter (via docling_adapter._get_converter, patched at
 module scope -- docling itself is imported lazily inside _build_converter, so
 there is no top-level DocumentConverter attribute to patch anymore) so the
-suite stays fast; one real integration test exercises genuine Docling
-conversion against a real plain-text file (fast backend, no OCR model
-download needed -- the PDF/OCR path was independently verified by hand this
-session and is slow on a cold cache, so it stays out of the regular suite).
+suite stays fast. Two real integration tests exercise genuine Docling
+conversion: a plain-text file (SimplePipeline, no OCR) and a real invoice
+image (RapidOCR onnxruntime). The image path is the regression for the
+torch 2.16 / legacy-.pth OCR load failure.
 """
 import sys
 
 import pytest
 
 from ingestion import docling_adapter
-from ingestion.docling_adapter import DocumentConversionError, convert_document
+from ingestion.docling_adapter import DocumentConversionError, _clean_confidence_score, convert_document
+
+
+def test_clean_confidence_score_passes_none_through():
+    assert _clean_confidence_score(None) is None
+
+
+def test_clean_confidence_score_turns_nan_into_none():
+    assert _clean_confidence_score(float("nan")) is None
+
+
+def test_clean_confidence_score_clamps_to_zero_one():
+    assert _clean_confidence_score(1.5) == 1.0
+    assert _clean_confidence_score(-0.1) == 0.0
 
 
 class _FakeDoc:
     def __init__(self, text):
         self._text = text
 
-    def export_to_text(self):
+    def export_to_text(self, **kwargs):
         return self._text
 
 
@@ -70,6 +83,18 @@ def test_convert_document_returns_real_docling_output(monkeypatch):
     monkeypatch.setattr(docling_adapter, "_get_converter", lambda: _FakeConverter(text="PO Number: PO-1"))
     result = convert_document("whatever.pdf")
     assert result.text == "PO Number: PO-1"
+    assert result.toolkit
+    assert result.toolkit["text"]["plain"] == "PO Number: PO-1"
+
+
+def test_convert_document_accepts_partial_success_when_text_was_recovered(monkeypatch):
+    monkeypatch.setattr(
+        docling_adapter,
+        "_get_converter",
+        lambda: _FakeConverter(status_value="partial_success", text="PO Number: PO-1", confidence=_FakeConfidence(0.8, 0.9)),
+    )
+    result = convert_document("whatever.pdf")
+    assert result.text == "PO Number: PO-1"
 
 
 def test_convert_document_raises_on_failure_status(monkeypatch):
@@ -115,6 +140,19 @@ def test_nan_confidence_is_reported_as_unmeasured_not_as_zero_and_not_as_ready(m
     assert result.confidence is None
     assert result.mean_confidence is None
     assert result.grade == "unspecified"
+
+
+def test_none_confidence_attribute_is_reported_as_unmeasured(monkeypatch):
+    """Distinct from the NaN case above: here Docling's report object has no
+    low_score/mean_score value at all (None, not NaN) -- a different shape
+    the SimplePipeline path can also return. Must still come back None."""
+    fake_confidence = _FakeConfidence(low_score=None, mean_score=None)
+    monkeypatch.setattr(
+        docling_adapter, "_get_converter", lambda: _FakeConverter(text="x", confidence=fake_confidence)
+    )
+    result = convert_document("whatever.docx")
+    assert result.confidence is None
+    assert result.mean_confidence is None
 
 
 def test_confidence_is_clamped_to_zero_one(monkeypatch):
@@ -208,3 +246,30 @@ def test_convert_document_real_docling_on_a_real_text_file(tmp_path):
     assert "Real Docling Test" in result.text
     assert result.confidence is None
     assert result.grade == "unspecified"
+
+
+def test_ocr_backend_is_pinned_to_onnxruntime():
+    # Torch RapidOCR weights fail to load on torch 2.16. The adapter must
+    # keep an explicit onnxruntime pin rather than "auto" or "torch".
+    import inspect
+
+    source = inspect.getsource(docling_adapter._build_converter)
+    assert 'backend="onnxruntime"' in source
+    assert 'backend="torch"' not in source
+
+
+def test_convert_document_real_docling_on_a_real_invoice_image():
+    # Genuine OCR integration: IN1.png is the upload that previously died
+    # with torch.load weights_only / non-zipfile. Recovered text must include
+    # a labeled invoice number, and image conversion must report a numeric
+    # Docling confidence rather than SimplePipeline's unmeasured None.
+    from paths import REAL_SAMPLES_DIR
+
+    result = convert_document(REAL_SAMPLES_DIR / "IN1.png")
+    assert "GALT-009" in result.text.replace(" ", "")
+    assert result.confidence is not None
+    assert 0.0 <= result.confidence <= 1.0
+    assert result.grade != "unspecified"
+    assert result.toolkit
+    assert "Fountainhead" in (result.toolkit.get("text") or {}).get("plain", "")
+    assert result.toolkit.get("tables")

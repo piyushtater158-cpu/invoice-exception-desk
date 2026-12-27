@@ -1,7 +1,8 @@
-"""FastAPI review page. Seeds storage from golden_cases.json on startup by
-running the real pipeline (extraction -> match -> explainer), then serves the
-Exception Queue, invoice detail (with Approve/Reject/Comment), Stakeholder
-Scorecard, and Runbook screens.
+"""FastAPI review page. Seeds storage on startup: SEED_SOURCE=snapshot (the
+Cloud Run default) loads the committed seed snapshot; SEED_SOURCE=live
+(the local-dev default) runs the real pipeline (extraction -> match ->
+explainer). Then serves the Exception Queue, invoice detail (with
+Approve/Reject/Comment), Stakeholder Scorecard, and Runbook screens.
 
 Unlisted-URL-only, no auth (decided: D3, /plan-eng-review). Real server-side
 navigation (plain <a> links between /queue and /invoice/{id}) rather than the
@@ -30,15 +31,16 @@ from fastapi.templating import Jinja2Templates
 
 from config import seed_snapshot
 from config.env_loader import load_project_env
-from core.match import PRICE_TOLERANCE_PCT, TAX_TOLERANCE_PP
-from core.pipeline import seed_all, build_fixture_responses
+from core.extraction import InvoiceFields
+from core.match import check_price, check_quantity, check_tax
+from core.pipeline import build_fixture_responses, seed_all
 from core.storage import Storage
-from evaluation.golden_set import load_golden_cases, load_purchase_orders, load_goods_receipts, load_seed_audit_log
+from evaluation.golden_set import load_golden_cases, load_goods_receipts, load_purchase_orders, load_seed_audit_log
 from ingestion.docling_adapter import DocumentConversionError, convert_document
 from ingestion.document_types import DOCUMENT_TYPES, ingest_and_merge
 from ingestion.ingestion_demo import build_demo_fixture_responses, run_demo_ingestion
-from llm.llm_client import FixtureLLMClient, OllamaClient, OpenVINOClient, OLLAMA_BASE_URL
-from paths import PROJECT_ROOT, TEMPLATES_DIR, STATIC_DIR, RUNTIME_STATE_DIR
+from llm.llm_client import OLLAMA_BASE_URL, FixtureLLMClient, OllamaClient, OpenVINOClient
+from paths import PROJECT_ROOT, RUNTIME_STATE_DIR, STATIC_DIR, TEMPLATES_DIR
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 load_project_env(PROJECT_ROOT)
@@ -105,11 +107,10 @@ def _build_llm_and_mode():
 
     if provider in ("", "openvino"):
         model = os.environ.get("LOCAL_MODEL") or OPENVINO_MODEL_DEFAULT
-        model_path = Path(model)
-        if not model_path.is_absolute():
-            model_path = PROJECT_ROOT / model_path
         device = os.environ.get("LOCAL_DEVICE") or OPENVINO_DEVICE_DEFAULT
-        return OpenVINOClient(model=str(model_path), device=device), "local", f"{model_path.name} on {device}"
+        # OpenVINOClient resolves a relative model path itself (relative to
+        # PROJECT_ROOT); Path(model).name works the same either way.
+        return OpenVINOClient(model=model, device=device), "local", f"{Path(model).name} on {device}"
 
     raise RuntimeError(f"Unknown LLM_PROVIDER={provider!r}. Use ollama, openvino, or fixture.")
 
@@ -166,9 +167,9 @@ def _build_comparison(invoice: dict, pos: dict, grns: dict) -> dict:
     detail page can show a real three-way comparison (invoice vs PO vs goods
     receipt) for every invoice, not just flagged ones — a reviewer can't verify
     a 'clean' result just by being told it's clean. Per-field mismatch flags
-    reuse match.py's own tolerance constants (never a re-derived duplicate —
-    D2) so the comparison table's red highlighting always agrees with the
-    match result that actually ran."""
+    call match.py's own check_price/check_quantity/check_tax (never a
+    re-derived duplicate — D2) so the comparison table's red highlighting
+    always agrees with the match result that actually ran."""
     fields = invoice.get("fields")
     if not fields:
         return {"fields_missing": True, "po": None, "grn": None, "po_missing": False, "grn_missing": False}
@@ -179,10 +180,10 @@ def _build_comparison(invoice: dict, pos: dict, grns: dict) -> dict:
 
     price_mismatch = qty_mismatch = tax_mismatch = False
     if po is not None:
-        price_mismatch = abs(fields["unit_price"] - po.unit_price) / po.unit_price > PRICE_TOLERANCE_PCT
-        tax_mismatch = abs(fields["tax_rate"] - po.tax_rate) > TAX_TOLERANCE_PP
-        received = grn.quantity_received if grn is not None else 0
-        qty_mismatch = fields["quantity"] != received
+        invoice_fields = InvoiceFields.model_validate(fields)
+        price_mismatch = check_price(invoice_fields, po, grn, None) is not None
+        qty_mismatch = check_quantity(invoice_fields, po, grn, None) is not None
+        tax_mismatch = invoice_fields.tax_rate is None or check_tax(invoice_fields, po, grn, None) is not None
 
     return {
         "fields_missing": False,
@@ -286,7 +287,7 @@ def comment_invoice(invoice_id: str, text: str = Form(...)):
 def scorecard(request: Request):
     invoices = app.state.storage.list_invoices()
     total = len(invoices)
-    clean = sum(1 for i in invoices if i["status"] in ("clean", "approved"))
+    clean = sum(1 for i in invoices if i["status"] == "clean")
     straight_through_rate = round(100 * clean / total) if total else 0
 
     extraction_accuracy = None
@@ -376,10 +377,12 @@ async def submit_document(request: Request, doc_type: str = Form(...), file: Upl
                 confidence=confidence,
                 app_state=app.state,
                 confidence_unavailable=unavailable,
+                toolkit=converted.toolkit,
             )
             submit_result["submitted_filename"] = file.filename
             submit_result["docling_mean_confidence"] = converted.mean_confidence
             submit_result["docling_grade"] = converted.grade
+            submit_result["toolkit_json"] = submit_result.get("toolkit") or converted.toolkit
     finally:
         if tmp_path:
             Path(tmp_path).unlink(missing_ok=True)
