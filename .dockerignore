@@ -16,3 +16,6 @@ eval_results/
 designs/
 docs/
 tests/
+.coverage
+.ruff_cache/
+.cursor/

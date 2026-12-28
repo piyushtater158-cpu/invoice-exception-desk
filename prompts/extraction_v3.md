@@ -1,5 +1,5 @@
 <!-- Superseded by extraction_v4.md. core/extraction.py currently loads
-     extraction_v4, which reads the Docling toolkit JSON rather than
+     extraction_v5, which reads the Docling toolkit JSON rather than
      flattened page text. Kept as the documented real-sample prompt fix
      in prompts/CHANGELOG.md (nullable tax, empty PO, blended totals). -->
 

@@ -40,6 +40,22 @@ def test_committed_snapshot_is_not_stale_against_current_golden_cases_and_prompt
     assert seed_snapshot.is_stale(meta) is None
 
 
+def test_committed_snapshot_matches_every_golden_case_outcome():
+    from evaluation.golden_set import load_golden_cases
+
+    expected = {case.id: case.exception_type.value for case in load_golden_cases()}
+    actual = {inv["id"]: inv["exception_type"] or "clean" for inv in seed_snapshot.load_snapshot().invoices}
+    assert actual == expected
+
+
+def test_snapshot_hash_ignores_crlf_versus_lf_line_endings(tmp_path):
+    lf = tmp_path / "lf.md"
+    crlf = tmp_path / "crlf.md"
+    lf.write_bytes(b"one\ntwo\n")
+    crlf.write_bytes(b"one\r\ntwo\r\n")
+    assert seed_snapshot._sha256_file(lf) == seed_snapshot._sha256_file(crlf)
+
+
 def test_load_snapshot_round_trips_invoices_audit_log_and_demo_records(tmp_path):
     path = tmp_path / "seed_snapshot.json"
     payload = _write_fake_snapshot(path)
@@ -92,13 +108,13 @@ def test_is_stale_flags_a_changed_golden_cases_file(tmp_path):
 def test_is_stale_flags_a_changed_prompt_file(tmp_path):
     path = tmp_path / "seed_snapshot.json"
     tampered_prompts = dict(seed_snapshot._current_prompt_versions())
-    tampered_prompts["extraction_v4"] = "0" * 12  # deliberately wrong hash
+    tampered_prompts["extraction_v5"] = "0" * 12  # deliberately wrong hash
     _write_fake_snapshot(path, golden_hash=seed_snapshot._current_golden_cases_hash(), prompt_versions=tampered_prompts)
     _, _, _, meta = seed_snapshot.load_snapshot(path=path)
 
     reason = seed_snapshot.is_stale(meta)
     assert reason is not None
-    assert "extraction_v4" in reason
+    assert "extraction_v5" in reason
 
 
 def test_snapshot_mode_seeds_from_the_file_without_running_seed_all_or_the_demo_ingestion(tmp_path, monkeypatch):

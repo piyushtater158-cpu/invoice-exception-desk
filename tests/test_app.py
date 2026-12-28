@@ -1,7 +1,6 @@
 """Tests for app.py's FastAPI routes. Forces DEMO_FIXTURE_MODE=1 so the suite
-never makes a real network call — this is an integration test of the routes/
-wiring, not of a live LLM (that's the separate, explicitly-skipped test in
-test_llm_client.py).
+never loads a real model — this is an integration test of the routes/wiring,
+not of a live LLM.
 """
 import pytest
 from fastapi.testclient import TestClient
@@ -132,6 +131,24 @@ def test_invoice_detail_manual_entry_case_shows_scan_source_citation(client):
     response = client.get("/invoice/exc-scan-01")
     assert response.status_code == 200
     assert "Source: Scanned PDF, page 1 (OCR confidence 0.29 avg)" in response.text
+
+
+def test_invoice_detail_incomplete_extraction_shows_missing_tax_rate(client):
+    storage = client.app.state.storage
+    invoice = storage.get_invoice("clean-01")
+    storage.update_invoice(
+        "clean-01",
+        {
+            "status": "manual_entry",
+            "exception_type": "incomplete_extraction",
+            "fields": {**invoice["fields"], "tax_rate": None},
+        },
+    )
+    response = client.get("/invoice/clean-01")
+    assert response.status_code == 200
+    assert "Not stated" in response.text
+    assert "None%" not in response.text
+    assert "A required field was not stated" in response.text
 
 
 def test_invoice_detail_unknown_id_is_404(client):

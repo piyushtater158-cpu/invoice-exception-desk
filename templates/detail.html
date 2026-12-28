@@ -14,7 +14,11 @@
     </div>
 
     {% if invoice.status == "manual_entry" and invoice.confidence %}
+    {% if invoice.exception_type == "incomplete_extraction" %}
+    <div class="manual-note">A required field was not stated in this document. It is held for manual entry rather than compared against a guessed value.</div>
+    {% else %}
     <div class="manual-note">This document's extraction confidence is below the review threshold. Every field below is flagged for manual entry rather than a silent low-confidence guess.</div>
+    {% endif %}
     {% for field, score in invoice.confidence.items() %}
     <div class="conf-field">
       <span>{{ field.replace('_', ' ') | title }}</span>
@@ -58,7 +62,7 @@
         </tr>
         <tr>
           <td>Tax rate</td>
-          <td class="mono{% if comparison.tax_mismatch %} bad-val{% endif %}">{{ invoice.fields.tax_rate }}%</td>
+          <td class="mono{% if comparison.tax_mismatch %} bad-val{% endif %}">{% if invoice.fields.tax_rate is none %}Not stated{% else %}{{ invoice.fields.tax_rate }}%{% endif %}</td>
           <td class="mono">{% if comparison.po %}{{ comparison.po.tax_rate }}%{% else %}&mdash;{% endif %}</td>
           <td class="mono">&mdash;</td>
         </tr>

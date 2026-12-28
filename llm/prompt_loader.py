@@ -1,5 +1,5 @@
 """Loader for prompts/*.md. Keeps prompt text in versioned files, not hardcoded
-strings in .py modules, so prompt iteration (v1 -> v2 -> v3 -> v4) means
+strings in .py modules, so prompt iteration (v1 -> v2 -> ... -> v5) means
 editing a markdown file and is visible in prompts/CHANGELOG.md — not buried
 in a diff."""
 from __future__ import annotations

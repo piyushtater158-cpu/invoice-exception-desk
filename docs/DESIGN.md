@@ -12,7 +12,7 @@
 > deploys to Google Cloud Run, not Render; `render.yaml` is gone. Production
 > extraction is local OpenVINO Phi-4-mini INT4 on CPU — there is no
 > OpenRouter/external-model path. The live invoice prompt is
-> `extraction_v4`. `docs/TODOS.md` has no open items; the torch-free Docling
+> `extraction_v5`. `docs/TODOS.md` has no open items; the torch-free Docling
 > investigation is deferred, not started. Current measured numbers live in
 > `README.md` and `docs/MODEL_EVAL_LOG.md`.
 

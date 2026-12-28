@@ -23,10 +23,10 @@ def test_load_prompt_missing_file_raises_clear_error():
 def test_extraction_module_prompt_comes_from_the_file():
     from core import extraction
 
-    # v4 is the live default since 2026-12-27 (prompts/CHANGELOG.md): the
-    # Docling toolkit JSON is now the extractor input on a real upload, and
-    # vendor/PO role mistakes from the 0.41 real-sample eval are named.
-    assert load_prompt("extraction_v4") == extraction.EXTRACTION_SYSTEM_PROMPT
+    # v5 is the live default since 2026-12-28 (prompts/CHANGELOG.md): v4's
+    # toolkit-JSON prompt with the tax-rate percentage convention restored.
+    assert load_prompt("extraction_v5") == extraction.EXTRACTION_SYSTEM_PROMPT
+    assert "18.0 for 18%" in extraction.EXTRACTION_SYSTEM_PROMPT
 
 
 def test_explainer_module_prompt_comes_from_the_file():

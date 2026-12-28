@@ -40,7 +40,7 @@ from paths import GOLDEN_CASES_PATH, SNAPSHOT_PATH
 # explicit list here rather than scanning prompts/*.md, since a file this
 # module doesn't hash changing should never silently mark the snapshot
 # stale, and a file it does hash not changing should never silently miss one.
-TRACKED_PROMPTS = ["extraction_v4", "explainer_v1", "judge_v1", "po_ingestion_v2", "grn_ingestion_v2"]
+TRACKED_PROMPTS = ["extraction_v5", "explainer_v1", "judge_v1", "po_ingestion_v2", "grn_ingestion_v2"]
 
 
 class SnapshotMeta(BaseModel):
@@ -53,7 +53,9 @@ class SnapshotMeta(BaseModel):
 
 
 def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # Hash LF-normalized bytes so a CRLF checkout on Windows and an LF
+    # checkout on Linux agree on whether the snapshot is stale.
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _current_golden_cases_hash() -> str:
@@ -62,7 +64,7 @@ def _current_golden_cases_hash() -> str:
 
 def _current_prompt_versions() -> dict[str, str]:
     """Hashes each tracked prompt file's actual content, not just its
-    filename -- an in-place edit to extraction_v4.md must mark the snapshot
+    filename -- an in-place edit to extraction_v5.md must mark the snapshot
     stale just as surely as swapping in a later extraction_vN.md would."""
     return {
         name: _sha256_file(prompt_path(name))[:12]

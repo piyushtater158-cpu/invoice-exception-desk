@@ -4,7 +4,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue?style=flat-square)](pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?style=flat-square)](requirements.txt)
-[![Tests](https://img.shields.io/badge/tests-355%20passing-brightgreen?style=flat-square)](#testing)
+[![Tests](https://img.shields.io/badge/tests-362%20passing-brightgreen?style=flat-square)](#testing)
 [![LLM](https://img.shields.io/badge/LLM-Phi--4--mini%20(local)-6929c4?style=flat-square)](#cpu-only-no-external-model-routing)
 [![External calls](https://img.shields.io/badge/external%20API%20calls%20in%20production-zero-success?style=flat-square)](#cpu-only-no-external-model-routing)
 [![Deploy](https://img.shields.io/badge/deploy-Google%20Cloud%20Run-4285F4?style=flat-square)](#deployment-google-cloud-run)
@@ -82,7 +82,7 @@ specific tolerance, never to "the model felt confident."
 - [`docs/TODOS.md`](docs/TODOS.md) — open items, honestly tracked, not
   silently dropped.
 - [`prompts/CHANGELOG.md`](prompts/CHANGELOG.md) — the real prompt
-  iteration story through `extraction_v4` (genuine defects found and fixed,
+  iteration story through `extraction_v5` (genuine defects found and fixed,
   not synthetic ones).
 - [`docs/MODEL_EVAL_LOG.md`](docs/MODEL_EVAL_LOG.md) — model-run scores,
   which eval was a golden sweep versus a prompt probe or deploy check, and
@@ -171,7 +171,7 @@ didn't actually run, and this table holds the same bar.
 | Cold start, old live reseed | **~110s** | What a cold start cost before the snapshot fix (15 real invoices, re-run every boot) |
 | Memory, peak RSS | **~4.64GB** | 2.5GB model weights + 2.14GB KV-cache/activations on first generate |
 | Container memory limit | **16Gi** | 8Gi OOMed on first real upload after RapidOCR moved to onnxruntime (8232 MiB used); 4 vCPU required above 8Gi |
-| Test suite | **355 passed, 0 skipped** | Every test runs unconditionally — there's no external-network client left to skip without a key |
+| Test suite | **362 passed, 0 skipped** | Every test runs unconditionally — there's no external-network client left to skip without a key |
 
 ## Running it
 
@@ -269,15 +269,6 @@ python -m evaluation.eval_local --pull
 python -m evaluation.eval_local --include-npu
 ```
 
-A separate ingestion eval scores five real template files in
-`fixtures/real_samples/` through Docling OCR, extraction, and routing.
-It does not use the golden-set 14/14 bars and does not match those
-samples against `data/purchase_orders.csv`:
-
-```bash
-python -m evaluation.eval_ingestion
-```
-
 `--include-npu` scores OpenVINO IR models on Intel AI Boost. Ollama cannot
 target that NPU; it can use the Arc 130T iGPU after `OLLAMA_IGPU_ENABLE=1`.
 
@@ -294,13 +285,24 @@ If no single model passes every role, the CLI can recommend a split
 extractor/explainer pair. If nothing passes, it reports the miss and does not
 silently default to the tiniest model.
 
+A separate ingestion eval scores five real template files in
+`fixtures/real_samples/` through Docling OCR, extraction, and routing.
+It does not use the golden-set 14/14 bars and does not match those
+samples against `data/purchase_orders.csv`. Reports are written to
+`eval_results/ingestion-<timestamp>.json` and `.md`:
+
+```bash
+python -m evaluation.eval_ingestion
+```
+
 ## Testing
 
 ```bash
 pytest
+ruff check .
 ```
 
-355 tests, TDD throughout (red confirmed before every implementation). Every
+362 tests, TDD throughout (red confirmed before every implementation). Every
 test runs unconditionally — the LLM client tests fake the transport (Ollama)
 or the pipeline (OpenVINO) rather than skipping, since there's no real
 network call to gate on a key anymore. The real invoice-image conversion
@@ -348,9 +350,11 @@ given flattened Docling text and had to invent vendors and multi-line
 blends. `extraction_v4.md` (and `po_ingestion_v2.md` / `grn_ingestion_v2.md`)
 read the Docling toolkit JSON, name letterhead versus customer-party roles,
 and copy code-computed blended totals only when line math closes.
-`extraction.py` now loads v4 as the live default. Golden-set seeding still
-uses fixture `raw_text`, so the 14/14 bars do not move. Full story in
-`prompts/CHANGELOG.md`.
+`extraction_v4.md` has a real v5. The snapshot regenerated with v4 returned
+tax rates as fractions (0.12 for 12%) on two clean golden invoices, dropping
+golden match to 12/14. `extraction_v5.md` restores the percentage convention
+and is the live default in `core/extraction.py`. The snapshot regenerated
+with v5 matches 14/14 again. Full story in `prompts/CHANGELOG.md`.
 
 ## Document intake
 
@@ -559,8 +563,9 @@ recorder — not something done from here.
   real samples because Docling OCR could not run on this machine at the
   time. Those files now have a separate ingestion eval
   (`python -m evaluation.eval_ingestion`). On 2026-12-27, Phi-4-mini CPU
-  with the toolkit JSON path converted 5/5 and agreed with expected routing
-  on 5/5; mean labeled extraction was 0.76 (up from 0.41 on 2026-12-26).
+  with the toolkit JSON path and `extraction_v4` converted 5/5 and agreed
+  with expected routing on 5/5; mean labeled extraction was 0.76 (up from
+  0.41 on 2026-12-26). That eval has not been re-run on `extraction_v5`.
   PO1 still OCRs `001` as `00s` and PO2 still OCRs one amount as 5955.00;
   those two route unverified / inconsistent_extraction rather than ready.
   That is not a golden-set score.
@@ -581,5 +586,5 @@ recorder — not something done from here.
   rest of the app's state.
 - No demo video recorded yet (Next Steps #10) — still needs a human with a
   screen recorder, not something done from here.
-- No CI workflow yet — `pytest`'s 355/0 is run and verified by hand before
+- No CI workflow yet — `pytest`'s 362/0 is run and verified by hand before
   each push, not enforced automatically on every PR.

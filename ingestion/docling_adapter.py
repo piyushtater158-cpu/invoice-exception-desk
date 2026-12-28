@@ -152,6 +152,10 @@ def convert_document(file_path: str | Path) -> ConvertedDocument:
     except Exception as e:
         raise DocumentConversionError(f"Docling could not read this file: {e}") from e
 
+    status = result.status.value
+    if status not in {"success", "partial_success"}:
+        raise DocumentConversionError(f"Docling conversion did not succeed (status: {status}).")
+
     report = getattr(result, "confidence", None)
     low_raw = getattr(report, "low_score", None) if report is not None else None
     mean_raw = getattr(report, "mean_score", None) if report is not None else None
@@ -160,22 +164,20 @@ def convert_document(file_path: str | Path) -> ConvertedDocument:
     mean_confidence = _clean_confidence_score(mean_raw)
     grade = _score_to_grade(confidence)
 
-    toolkit = build_toolkit(
-        result.document,
-        filename=str(file_path),
-        report=report,
-        low=confidence,
-        mean=mean_confidence,
-        grade=grade,
-    )
-    text = (toolkit.get("text") or {}).get("plain") or ""
-    status = result.status.value
-    if status not in {"success", "partial_success"} or not text.strip():
-        raise DocumentConversionError(
-            f"Docling conversion did not succeed (status: {status})."
-            if status not in {"success", "partial_success"}
-            else "Docling returned no readable text from this file."
+    try:
+        toolkit = build_toolkit(
+            result.document,
+            filename=Path(file_path).name,
+            report=report,
+            low=confidence,
+            mean=mean_confidence,
+            grade=grade,
         )
+    except Exception as e:
+        raise DocumentConversionError(f"Docling could not read this file: {e}") from e
+    text = (toolkit.get("text") or {}).get("plain") or ""
+    if not text.strip():
+        raise DocumentConversionError("Docling returned no readable text from this file.")
 
     if len(text.strip()) < MIN_RECOVERED_TEXT_CHARS:
         # See MIN_RECOVERED_TEXT_CHARS docstring above -- a high OCR-quality

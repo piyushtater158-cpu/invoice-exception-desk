@@ -181,17 +181,13 @@ def check_quantity(fields: InvoiceFields, po: PurchaseOrder | None, grn: GoodsRe
         status="flagged",
         exception_type=ExceptionType.QUANTITY_MISMATCH,
         detail=f"Invoice bills {fields.quantity} units but goods receipt confirms {received}.",
-        source_ref=(
-            f"Goods receipt {grn.grn_number} for PO {po.po_number}"
-            if grn is not None
-            else f"PO {po.po_number} (no goods receipt on file)"
-        ),
+        source_ref=f"Goods receipt {grn.grn_number} for PO {po.po_number}",
     )
 
 
 def check_tax(fields: InvoiceFields, po: PurchaseOrder | None, grn: GoodsReceipt | None, storage: Storage) -> MatchResult | None:
     """Any deviation from the PO/contract tax schedule. A null tax rate is
-    incomplete extraction, not a numeric comparison -- extraction_v4 allows
+    incomplete extraction, not a numeric comparison -- extraction_v5 allows
     the model to return null when the source never stated a rate."""
     if fields.tax_rate is None:
         return MatchResult(

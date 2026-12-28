@@ -48,6 +48,7 @@ recovered from the reports as read during the 2026-12-22 session.
 | 2026-12-26 | RapidOCR switched from torch to onnxruntime after `IN1.png` failed on torch 2.16 (`weights_only` / legacy `.pth`). |
 | 2026-12-26 | `eval_ingestion` on Phi-4-mini CPU: converted 5/5, OCR anchors 5/5, parsed 5/5, routing 5/5, mean labeled extraction 0.41. Report `eval_results/ingestion-20261226-235604`. Not a golden sweep. `/documents/submit` of `IN1.png` returned unverified / incomplete_extraction, tax_rate null. |
 | 2026-12-27 | Toolkit JSON + `extraction_v4` / `po_ingestion_v2` / `grn_ingestion_v2`. `eval_ingestion` on Phi-4-mini CPU: converted 5/5, OCR 5/5, parsed 5/5, routing 5/5, mean labeled extraction 0.76. Report `eval_results/ingestion-20261227-182705`. IN1 1.00 unverified/incomplete_extraction; IN2 1.00 ready; PO1 0.20 unverified/inconsistent_extraction (OCR `00s`, garbled line math); PO2 0.60 unverified/inconsistent_extraction (OCR amount 5955, tax 18 vs printed 10); PO3 1.00 ready. Not a golden sweep. |
+| 2026-12-28 | `extraction_v5` restores the percentage tax-rate wording after the v4 seed snapshot matched 12/14. The regenerated `fixtures/seed_snapshot.json` on Phi-4-mini CPU extracts 14/14 exactly and matches 14/14. Self-judged explanation quality in that snapshot is 0.90. The ingestion eval was not re-run on v5. |
 
 Selection in these reports used the smallest download that passed the golden bars. Later quality review preferred Phi-4-mini notes. `qwen3.5:4b` also judged its own notes, so its explanation score is not independent.
 

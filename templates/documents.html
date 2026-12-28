@@ -68,7 +68,7 @@
     <div class="note">{{ submit_result.detail }}</div>
     {% endif %}
 
-    {% if submit_result.confidence and submit_result.reason != 'confidence_unavailable' %}
+    {% if submit_result.confidence and submit_result.reason != 'confidence_unavailable' and not (toolkit and toolkit.confidence and toolkit.confidence.low is none) %}
     <div class="note ingest-confidence-note">
       Docling confidence &mdash; low {{ "%.2f"|format(submit_result.confidence.get('document', 0)) }}{% if submit_result.docling_mean_confidence is not none %} / mean {{ "%.2f"|format(submit_result.docling_mean_confidence) }}{% endif %}
       (grade: {{ submit_result.docling_grade }}). This is Docling's own <code>ConfidenceReport</code> (OCR + layout
@@ -103,7 +103,7 @@
     <div class="note">Identity/consistency gate: {{ submit_result.consistency_issues | join('; ') }}</div>
     {% endif %}
 
-    {% if toolkit.totals %}
+    {% if toolkit.totals and toolkit.line_items %}
     <h3 class="ingest-subhead">Computed totals</h3>
     <p class="hint">Blended quantity and unit price are computed in code from recovered line items when the arithmetic closes. Match still uses those two blended figures.</p>
     <table class="ingest-fields">
@@ -266,6 +266,29 @@
       screen.classList.add('ingest-busy');
     }
     if (samples) samples.setAttribute('aria-hidden', 'true');
+  });
+
+  // The back button can restore this page from the browser cache mid-wait.
+  window.addEventListener('pageshow', function (event) {
+    if (!event.persisted || form.dataset.submitting !== '1') return;
+    delete form.dataset.submitting;
+    form.hidden = false;
+    form.classList.remove('ingest-locked');
+    waitPanel.hidden = true;
+    if (submitBtn) {
+      submitBtn.textContent = submitBtn.dataset.label || submitBtn.textContent;
+      submitBtn.removeAttribute('aria-disabled');
+    }
+    [docType, fileInput].forEach(function (control) {
+      if (!control) return;
+      control.removeAttribute('aria-disabled');
+      control.removeAttribute('tabindex');
+    });
+    if (screen) {
+      screen.removeAttribute('aria-busy');
+      screen.classList.remove('ingest-busy');
+    }
+    if (samples) samples.removeAttribute('aria-hidden');
   });
 })();
 </script>

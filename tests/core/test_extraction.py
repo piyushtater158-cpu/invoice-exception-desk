@@ -39,6 +39,10 @@ def test_parse_flexible_date_maps_ocr_avg_to_august():
     assert parse_flexible_date("31 Avg 2013").strftime("%Y-%m-%d") == "2013-08-31"
 
 
+def test_parse_flexible_date_accepts_a_comma_after_the_day():
+    assert parse_flexible_date("Aug 31, 2013").strftime("%Y-%m-%d") == "2013-08-31"
+
+
 def test_extract_fields_happy_path():
     client = FakeLLMClient(response=VALID_LLM_JSON)
     fields = extract_fields(raw_text="some invoice text", llm=client)

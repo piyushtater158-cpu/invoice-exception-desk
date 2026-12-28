@@ -133,6 +133,20 @@ golden-set score. Remaining honest misses are OCR, not prompt wording:
 PO1 reads `001` as `00s` and garbles line math; PO2 reads one amount as
 5955.00 and guesses tax 18 against the printed 10.
 
+## extraction_v4.md -> extraction_v5.md, 2026-12-28
+
+The seed snapshot regenerated with `extraction_v4` flagged two clean golden
+invoices as tax mismatches: `clean-04` came back with `tax_rate` 0.12 for a
+printed 12.0% GST, and `clean-05` with 0.18 for 18.0%. v3 and v4 had dropped
+v2's "as a percentage, e.g. 18.0 for 18%" wording when `tax_rate` became
+nullable, so golden match fell to 12/14.
+
+Fix: `extraction_v5.md` is v4 with that convention restored ("as a
+percentage, e.g. 18.0 for 18%, never a fraction like 0.18"). The snapshot
+regenerated on Phi-4-mini CPU with v5 extracts all 14 readable golden cases
+exactly and matches 14/14. The real-sample ingestion eval has not been
+re-run on v5; the 0.76 figure above was measured on v4.
+
 ## po_ingestion_v1.md -> po_ingestion_v2.md, 2026-12-27
 
 Same real-sample gap as extraction_v4: the PO extractor now reads the

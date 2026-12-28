@@ -49,6 +49,7 @@ def test_load_project_env_with_no_env_file_is_a_no_op(tmp_path):
 def test_load_project_env_defaults_to_os_environ_when_none_given(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("LOAD_PROJECT_ENV_DEFAULT_TEST=yes\n", encoding="utf-8")
     monkeypatch.delenv("LOAD_PROJECT_ENV_DEFAULT_TEST", raising=False)
+    monkeypatch.delenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", raising=False)
     load_project_env(root=tmp_path)
     import os
 

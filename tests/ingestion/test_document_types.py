@@ -75,6 +75,31 @@ def test_second_grn_for_the_same_po_adds_quantity_instead_of_replacing_it(tmp_pa
     assert app_state.grns["PO-NEW-01"].quantity_received == 290
 
 
+def test_resubmitting_the_same_grn_does_not_double_count(tmp_path):
+    app_state = _fake_app_state(tmp_path)
+    app_state.grns["PO-NEW-01"] = GoodsReceipt(grn_number="GRN-EXISTING", po_number="PO-NEW-01", quantity_received=280)
+    confidence = {"document": 0.9}
+
+    def submit(grn_number):
+        response = json.dumps({"grn_number": grn_number, "po_number": "PO-NEW-01", "quantity_received": 10})
+        return ingest_and_merge("grn", "grn text", llm=FakeLLMClient(response=response), confidence=confidence, app_state=app_state)
+
+    assert submit("GRN-NEW")["merged"] is True
+    assert submit("GRN-NEW")["merged"] is False
+    assert submit("GRN-EXISTING")["merged"] is False
+    assert app_state.grns["PO-NEW-01"].quantity_received == 290
+
+
+def test_submitted_invoice_id_is_url_safe(tmp_path):
+    app_state = _fake_app_state(tmp_path)
+    response = json.dumps({
+        "vendor": "A/B Traders #1", "invoice_number": "INV/22?x", "invoice_date": "2026-12-23",
+        "po_reference": "PO-1", "quantity": 5, "unit_price": 10.0, "tax_rate": 18.0,
+    })
+    ingest_and_merge("invoice", "text", llm=FakeLLMClient(response=response), confidence={"document": 0.9}, app_state=app_state)
+    assert app_state.storage.list_invoices()[0]["id"] == "submitted-A-B-Traders-1-INV-22-x"
+
+
 def test_two_vendors_can_share_an_invoice_number_without_colliding_on_id(tmp_path):
     app_state = _fake_app_state(tmp_path)
     app_state.pos["PO-EXIST-01"] = PurchaseOrder(po_number="PO-EXIST-01", vendor="Known Vendor", quantity=5, unit_price=10.0, tax_rate=18.0)

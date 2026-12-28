@@ -183,7 +183,7 @@ def _build_comparison(invoice: dict, pos: dict, grns: dict) -> dict:
         invoice_fields = InvoiceFields.model_validate(fields)
         price_mismatch = check_price(invoice_fields, po, grn, None) is not None
         qty_mismatch = check_quantity(invoice_fields, po, grn, None) is not None
-        tax_mismatch = invoice_fields.tax_rate is None or check_tax(invoice_fields, po, grn, None) is not None
+        tax_mismatch = check_tax(invoice_fields, po, grn, None) is not None
 
     return {
         "fields_missing": False,
@@ -368,6 +368,8 @@ async def submit_document(request: Request, doc_type: str = Form(...), file: Upl
             # that case must route to "unverified", never default to "ready"
             # just because `average < threshold` is vacuously false on a
             # placeholder number.
+            if converted.toolkit.get("source"):
+                converted.toolkit["source"]["filename"] = file.filename
             unavailable = converted.confidence is None
             confidence = {"document": converted.confidence if not unavailable else 0.0}
             submit_result = ingest_and_merge(

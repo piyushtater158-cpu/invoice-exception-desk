@@ -518,9 +518,8 @@ def _header_vendor_candidate(toolkit: dict[str, Any]) -> str | None:
         if not text or skip.match(text) or _looks_like_email_or_domain(text):
             continue
         label = str(block.get("label") or "")
-        if label in {"page_header", "section_header", "title"}:
-            if len(text) <= 60:
-                return text
+        if label in {"page_header", "section_header", "title"} and len(text) <= 60:
+            return text
     for block in blocks:
         text = (block.get("text") or "").strip()
         if not text or skip.match(text) or _looks_like_email_or_domain(text):
@@ -633,22 +632,33 @@ def sanitize_extracted_fields(doc_type: str, fields: Any, toolkit: dict[str, Any
     vendor = getattr(fields, "vendor", None)
     candidate = _header_vendor_candidate(toolkit)
     plain = ((toolkit.get("text") or {}).get("plain") or "")
-    if isinstance(vendor, str) and candidate and vendor.strip().lower() != candidate.lower():
-        if (
+    if (
+        isinstance(vendor, str)
+        and candidate
+        and vendor.strip().lower() != candidate.lower()
+        and (
             _looks_like_email_or_domain(vendor)
             or _vendor_looks_like_customer(vendor, plain, candidate)
             or _ROLE_LABEL_VENDOR.match(vendor.strip())
-        ):
-            updates["vendor"] = candidate
-        elif vendor.strip().lower() not in plain.lower() and candidate.lower() in plain.lower():
-            updates["vendor"] = candidate
+            or (vendor.strip().lower() not in plain.lower() and candidate.lower() in plain.lower())
+        )
+    ):
+        updates["vendor"] = candidate
     if doc_type == "invoice":
         po_reference = getattr(fields, "po_reference", None)
-        if isinstance(po_reference, str) and po_reference.strip():
-            if _looks_like_email_or_domain(po_reference):
-                updates["po_reference"] = ""
-            elif re.search(r"project no", plain, re.IGNORECASE) and po_reference.strip() in plain and not _PO_LIKE.search(po_reference):
-                updates["po_reference"] = ""
+        if (
+            isinstance(po_reference, str)
+            and po_reference.strip()
+            and (
+                _looks_like_email_or_domain(po_reference)
+                or (
+                    re.search(r"project no", plain, re.IGNORECASE)
+                    and po_reference.strip() in plain
+                    and not _PO_LIKE.search(po_reference)
+                )
+            )
+        ):
+            updates["po_reference"] = ""
         labeled_date = _invoice_date_from_toolkit(toolkit)
         extracted_date = getattr(fields, "invoice_date", None)
         if labeled_date and extracted_date and labeled_date != extracted_date:

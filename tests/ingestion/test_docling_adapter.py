@@ -103,6 +103,17 @@ def test_convert_document_raises_on_failure_status(monkeypatch):
         convert_document("whatever.pdf")
 
 
+def test_convert_document_wraps_a_toolkit_failure(monkeypatch):
+    monkeypatch.setattr(docling_adapter, "_get_converter", lambda: _FakeConverter())
+
+    def broken_toolkit(*args, **kwargs):
+        raise RuntimeError("bad table")
+
+    monkeypatch.setattr(docling_adapter, "build_toolkit", broken_toolkit)
+    with pytest.raises(DocumentConversionError, match="bad table"):
+        convert_document("whatever.pdf")
+
+
 def test_convert_document_raises_when_docling_itself_raises(monkeypatch):
     monkeypatch.setattr(docling_adapter, "_get_converter", lambda: _FakeConverter(raise_error=RuntimeError("corrupt file")))
     with pytest.raises(DocumentConversionError):

@@ -10,6 +10,7 @@ demo-only page. An "unverified" result never touches live state.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -33,6 +34,18 @@ def _merge_po(fields: PurchaseOrder, app_state) -> dict:
 
 def _merge_grn(fields: GoodsReceipt, app_state) -> dict:
     existing = app_state.grns.get(fields.po_number)
+    seen = getattr(app_state, "seen_grns", None)
+    if seen is None:
+        seen = app_state.seen_grns = set()
+    if existing is not None:
+        seen.add((fields.po_number, existing.grn_number))
+    key = (fields.po_number, fields.grn_number)
+    if key in seen:
+        return {
+            "merged": False,
+            "detail": f"Not merged: goods receipt {fields.grn_number} is already on file for PO {fields.po_number}.",
+        }
+    seen.add(key)
     if existing is not None:
         merged = existing.model_copy(
             update={"quantity_received": existing.quantity_received + fields.quantity_received}
@@ -50,7 +63,9 @@ def _merge_grn(fields: GoodsReceipt, app_state) -> dict:
 
 
 def _submitted_invoice_id(fields: InvoiceFields, storage) -> str:
-    base = f"submitted-{fields.vendor}-{fields.invoice_number}"
+    # The id is a URL path segment (/invoice/{id}), so keep it URL-safe.
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{fields.vendor}-{fields.invoice_number}").strip("-")
+    base = f"submitted-{slug}"
     record_id = base
     suffix = 2
     while storage.get_invoice(record_id) is not None:

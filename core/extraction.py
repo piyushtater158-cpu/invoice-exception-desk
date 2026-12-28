@@ -52,12 +52,12 @@ def parse_flexible_date(value: str) -> datetime:
     """Parses a date string in any of this app's known formats. Shared by
     InvoiceFields' own normalization (below) and eval_prompts.py's scoring, so
     the two never drift onto different rules. Raises ValueError if nothing matches."""
-    candidate = value.strip()
-    parts = candidate.replace(",", " ").split()
+    parts = value.replace(",", " ").split()
     if len(parts) >= 3 and parts[0].lower() in _OCR_MONTH_ALIASES:
-        candidate = " ".join([_OCR_MONTH_ALIASES[parts[0].lower()], *parts[1:]])
+        parts[0] = _OCR_MONTH_ALIASES[parts[0].lower()]
     elif len(parts) >= 3 and parts[1].lower() in _OCR_MONTH_ALIASES:
-        candidate = " ".join([parts[0], _OCR_MONTH_ALIASES[parts[1].lower()], *parts[2:]])
+        parts[1] = _OCR_MONTH_ALIASES[parts[1].lower()]
+    candidate = " ".join(parts)
     for fmt in _DATE_FORMATS:
         try:
             return datetime.strptime(candidate, fmt)
@@ -150,7 +150,7 @@ class ExtractionError(IngestionError):
     and treated as confidence 0 (routed to manual_entry), never propagated."""
 
 
-EXTRACTION_SYSTEM_PROMPT = load_prompt("extraction_v4")
+EXTRACTION_SYSTEM_PROMPT = load_prompt("extraction_v5")
 
 
 def extract_fields(raw_text: str, llm: LLMClient) -> InvoiceFields:
