@@ -7,7 +7,7 @@
   <div class="panel">
     <div class="runbook-entry">
       <h4>Unreadable scan</h4>
-      <p>Extraction confidence fell below the 0.5 review threshold (simulating Docling OCR confidence). The invoice is routed to manual entry rather than auto-passed or auto-rejected on a guess. Fix: request a clearer scan from the vendor, or enter the fields by hand.</p>
+      <p>A real upload is scored with Docling's document-level confidence, not a simulated per-field bar. If recovered text is too short, Docling reported no score for that file format, the low score is below 0.5, a required field is missing, or recovered tables/identity fields disagree with the page, the document is routed to unverified / manual entry rather than auto-passed. Fix: request a clearer scan from the vendor, or enter the fields by hand.</p>
     </div>
     <div class="runbook-entry">
       <h4>Missing PO</h4>
@@ -51,7 +51,7 @@
     </div>
     <div class="runbook-entry">
       <h4>Seeded-state revisit risk</h4>
-      <p>State resets on every app restart (a free-tier host recycles idle instances). A duplicate-invoice story that worked on a first visit may not reproduce on a second visit after a cold restart, because the audit-log entry that caught the duplicate is gone. This is a known, accepted tradeoff of the seeded-demo-state approach, not a bug.</p>
+      <p>State resets on every app restart. Cloud Run scale-to-zero can recycle an idle instance; a cold start reloads the committed 15-invoice snapshot, so a duplicate-invoice story that worked on a first visit may not reproduce on a second visit after that restart, because the in-memory audit-log entry that caught the duplicate is gone. This is a known, accepted tradeoff of the seeded-demo-state approach, not a bug.</p>
     </div>
     <div class="runbook-entry">
       <h4>Build-hour estimates</h4>

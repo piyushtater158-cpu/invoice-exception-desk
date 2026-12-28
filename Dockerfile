@@ -38,13 +38,16 @@ RUN pip install --no-cache-dir \
 # Pre-bake Docling's model weights at build time so a cold-started container
 # never reaches Hugging Face Hub on a reviewer's first upload. Only the
 # three the invoice/PO/GRN path actually uses (docling_adapter.py's pipeline
-# options: do_ocr + do_table_structure, RapidOcrOptions(backend="torch")) --
-# code_formula / picture_classifier / form_field_classifier are skipped
+# options: do_ocr + do_table_structure, RapidOcrOptions(backend="onnxruntime"))
+# -- code_formula / picture_classifier / form_field_classifier are skipped
 # since every enrichment that would need them is off by default.
+# --rapidocr-backend-lang onnxruntime:ch fetches the ONNX OCR weights this
+# adapter actually loads; the default download set also pulls torch .pth
+# files that torch 2.16 cannot read.
 # DOCLING_ARTIFACTS_PATH (set above) makes this self-verifying: if a model
 # this app actually needs was skipped here, Docling raises a clear error
 # naming the exact missing path at first use -- never a silent HF Hub fetch.
-RUN docling-tools models download -o /opt/docling-models layout tableformer rapidocr
+RUN docling-tools models download -o /opt/docling-models layout tableformer rapidocr --rapidocr-backend-lang onnxruntime:ch
 
 # Pre-bake the extraction model itself at build time -- same reasoning as
 # Docling's weights above, now for the LLM that reads the invoice/PO/GRN.

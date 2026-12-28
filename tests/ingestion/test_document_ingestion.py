@@ -11,8 +11,37 @@ import json
 import pytest
 
 from core.match import PurchaseOrder
-from ingestion.document_ingestion import IngestionError, ingest_fields, ingest_with_routing
+from ingestion.document_ingestion import IngestionError, average_confidence, ingest_fields, ingest_with_routing
 from llm.llm_client import FakeLLMClient, LLMCallError
+
+
+def test_average_confidence_on_an_empty_dict_is_zero_not_a_crash():
+    assert average_confidence({}) == 0.0
+
+
+def test_average_confidence_of_several_fields():
+    assert average_confidence({"a": 1.0, "b": 0.5}) == 0.75
+
+
+def test_average_confidence_treats_nan_as_zero():
+    assert average_confidence({"document": float("nan")}) == 0.0
+
+
+def test_partial_per_field_confidence_does_not_route_ready():
+    client = FakeLLMClient(response=VALID_PO_JSON)
+    result = ingest_with_routing(
+        "clean text", client, PurchaseOrder, PO_SYSTEM_PROMPT, {"po_number": 0.99}, required_fields=PO_REQUIRED_FIELDS
+    )
+    assert result.status == "unverified"
+    assert result.reason == "low_confidence"
+
+
+def test_document_level_confidence_still_routes_ready():
+    client = FakeLLMClient(response=VALID_PO_JSON)
+    result = ingest_with_routing(
+        "clean text", client, PurchaseOrder, PO_SYSTEM_PROMPT, {"document": 0.9}, required_fields=PO_REQUIRED_FIELDS
+    )
+    assert result.status == "ready"
 
 PO_SYSTEM_PROMPT = "Extract PO fields as JSON."
 PO_REQUIRED_FIELDS = frozenset(PurchaseOrder.model_fields.keys()) - {"confidence"}

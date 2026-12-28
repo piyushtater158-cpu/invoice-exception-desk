@@ -11,6 +11,9 @@ uvicorn[standard]==0.58.0
 jinja2==3.1.6
 python-multipart==0.0.37
 docling==2.159.1
+# RapidOCR onnxruntime backend -- docling_adapter.py pins this explicitly.
+# The torch RapidOCR checkpoints cannot load on torch 2.16.
+onnxruntime==1.32.0
 
 # CPU-only local model serving (llm_client.OpenVINOClient) -- the deployed
 # container's default extraction path (Dockerfile sets LLM_PROVIDER=openvino),

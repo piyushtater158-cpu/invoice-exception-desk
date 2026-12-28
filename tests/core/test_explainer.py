@@ -1,11 +1,10 @@
 """Tests for explainer.py. Written before the implementation (TDD)."""
 import pytest
 
-from core.explainer import explain_exception, FALLBACK_MESSAGE
+from core.explainer import FALLBACK_MESSAGE, explain_exception
 from core.extraction import InvoiceFields
-from core.match import MatchResult, ExceptionType
+from core.match import ExceptionType, MatchResult
 from llm.llm_client import FakeLLMClient, LLMCallError
-
 
 FIELDS = InvoiceFields(
     vendor="Kaveri Auto Components",

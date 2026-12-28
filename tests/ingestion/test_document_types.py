@@ -63,6 +63,65 @@ def test_ready_grn_merges_into_the_live_grns_dict(tmp_path):
     assert app_state.grns["PO-NEW-01"].quantity_received == 5
 
 
+def test_second_grn_for_the_same_po_adds_quantity_instead_of_replacing_it(tmp_path):
+    app_state = _fake_app_state(tmp_path)
+    app_state.grns["PO-NEW-01"] = GoodsReceipt(grn_number="GRN-EXISTING", po_number="PO-NEW-01", quantity_received=280)
+    response_json = json.dumps({"grn_number": "GRN-NEW", "po_number": "PO-NEW-01", "quantity_received": 10})
+    llm = FakeLLMClient(response=response_json)
+    confidence = {"grn_number": 0.9, "po_number": 0.9, "quantity_received": 0.9}
+
+    ingest_and_merge("grn", "second grn text", llm=llm, confidence=confidence, app_state=app_state)
+
+    assert app_state.grns["PO-NEW-01"].quantity_received == 290
+
+
+def test_resubmitting_the_same_grn_does_not_double_count(tmp_path):
+    app_state = _fake_app_state(tmp_path)
+    app_state.grns["PO-NEW-01"] = GoodsReceipt(grn_number="GRN-EXISTING", po_number="PO-NEW-01", quantity_received=280)
+    confidence = {"document": 0.9}
+
+    def submit(grn_number):
+        response = json.dumps({"grn_number": grn_number, "po_number": "PO-NEW-01", "quantity_received": 10})
+        return ingest_and_merge("grn", "grn text", llm=FakeLLMClient(response=response), confidence=confidence, app_state=app_state)
+
+    assert submit("GRN-NEW")["merged"] is True
+    assert submit("GRN-NEW")["merged"] is False
+    assert submit("GRN-EXISTING")["merged"] is False
+    assert app_state.grns["PO-NEW-01"].quantity_received == 290
+
+
+def test_submitted_invoice_id_is_url_safe(tmp_path):
+    app_state = _fake_app_state(tmp_path)
+    response = json.dumps({
+        "vendor": "A/B Traders #1", "invoice_number": "INV/22?x", "invoice_date": "2026-12-23",
+        "po_reference": "PO-1", "quantity": 5, "unit_price": 10.0, "tax_rate": 18.0,
+    })
+    ingest_and_merge("invoice", "text", llm=FakeLLMClient(response=response), confidence={"document": 0.9}, app_state=app_state)
+    assert app_state.storage.list_invoices()[0]["id"] == "submitted-A-B-Traders-1-INV-22-x"
+
+
+def test_two_vendors_can_share_an_invoice_number_without_colliding_on_id(tmp_path):
+    app_state = _fake_app_state(tmp_path)
+    app_state.pos["PO-EXIST-01"] = PurchaseOrder(po_number="PO-EXIST-01", vendor="Known Vendor", quantity=5, unit_price=10.0, tax_rate=18.0)
+    app_state.grns["PO-EXIST-01"] = GoodsReceipt(grn_number="GRN-EXIST-01", po_number="PO-EXIST-01", quantity_received=5)
+    confidence = {f: 0.9 for f in ("vendor", "invoice_number", "invoice_date", "po_reference", "quantity", "unit_price", "tax_rate")}
+
+    first = json.dumps({
+        "vendor": "Known Vendor", "invoice_number": "INV-DUP", "invoice_date": "2026-12-23",
+        "po_reference": "PO-EXIST-01", "quantity": 5, "unit_price": 10.0, "tax_rate": 18.0,
+    })
+    second = json.dumps({
+        "vendor": "Other Vendor", "invoice_number": "INV-DUP", "invoice_date": "2026-12-23",
+        "po_reference": "PO-EXIST-01", "quantity": 5, "unit_price": 10.0, "tax_rate": 18.0,
+    })
+    ingest_and_merge("invoice", "first", llm=FakeLLMClient(response=first), confidence=confidence, app_state=app_state)
+    ingest_and_merge("invoice", "second", llm=FakeLLMClient(response=second), confidence=confidence, app_state=app_state)
+
+    invoices = app_state.storage.list_invoices()
+    assert len({inv["id"] for inv in invoices}) == 2
+    assert app_state.storage.get_invoice(invoices[1]["id"])["vendor"] == "Other Vendor"
+
+
 def test_ready_invoice_runs_the_real_three_way_match_and_lands_in_the_queue(tmp_path):
     app_state = _fake_app_state(tmp_path)
     app_state.pos["PO-EXIST-01"] = PurchaseOrder(po_number="PO-EXIST-01", vendor="Known Vendor", quantity=5, unit_price=10.0, tax_rate=18.0)
@@ -95,6 +154,30 @@ def test_unverified_invoice_never_touches_storage(tmp_path):
     result = ingest_and_merge("invoice", "garbled invoice text", llm=llm, confidence=confidence, app_state=app_state)
 
     assert result["status"] == "unverified"
+    assert result["merged"] is False
+    assert app_state.storage.list_invoices() == []
+
+
+def test_ready_invoice_with_no_tax_rate_stated_never_reaches_three_way_match(tmp_path):
+    """Regression test for a real integration gap: this upload path calls the
+    generic ingest_with_routing directly, not core.extraction.extract_with_routing,
+    so a null tax_rate (a real invoice that states none at all) would otherwise
+    reach three_way_match's `abs(fields.tax_rate - po.tax_rate)` and crash with
+    a TypeError. config.is_complete (DOCUMENT_TYPES' invoice_is_complete hook)
+    is what catches it here instead."""
+    app_state = _fake_app_state(tmp_path)
+    app_state.pos["PO-EXIST-01"] = PurchaseOrder(po_number="PO-EXIST-01", vendor="Known Vendor", quantity=5, unit_price=10.0, tax_rate=18.0)
+    response_json = json.dumps({
+        "vendor": "Known Vendor", "invoice_number": "INV-SUBMIT-03", "invoice_date": "2026-12-23",
+        "po_reference": "PO-EXIST-01", "quantity": 5, "unit_price": 10.0, "tax_rate": None,
+    })
+    llm = FakeLLMClient(response=response_json)
+    confidence = {f: 0.9 for f in ("vendor", "invoice_number", "invoice_date", "po_reference", "quantity", "unit_price", "tax_rate")}
+
+    result = ingest_and_merge("invoice", "invoice with no tax line", llm=llm, confidence=confidence, app_state=app_state)
+
+    assert result["status"] == "unverified"
+    assert result["reason"] == "incomplete_extraction"
     assert result["merged"] is False
     assert app_state.storage.list_invoices() == []
 
@@ -172,3 +255,35 @@ def test_confidence_unavailable_never_merges_even_with_parseable_fields(tmp_path
     assert result["reason"] == "confidence_unavailable"
     assert result["merged"] is False
     assert app_state.pos == {}
+
+
+def test_code_overlay_and_inconsistent_extraction_never_merge(tmp_path):
+    app_state = _fake_app_state(tmp_path)
+    response_json = json.dumps(
+        {"po_number": "001", "vendor": "FOOBAR LABS", "quantity": 10, "unit_price": 10000.0, "tax_rate": 18.0}
+    )
+    llm = FakeLLMClient(response=response_json)
+    toolkit = {
+        "text": {"plain": "FOOBAR LABS Purchase Order extra recovered text", "blocks": []},
+        "tables": [],
+        "line_items": [
+            {"description": "Item", "quantity": 10, "unit_price": 10000.0, "amount": 1.0, "row": 1},
+            {"description": "Item", "quantity": 10, "unit_price": 10000.0, "amount": 100000.0, "row": 2},
+        ],
+        "totals": {},
+        "consistency": {"ok": False, "issues": ["line 1 math mismatch: 10 x 10000.0 != 1.0"]},
+    }
+    result = ingest_and_merge(
+        "po",
+        "raw po text",
+        llm=llm,
+        confidence={"document": 0.9},
+        app_state=app_state,
+        toolkit=toolkit,
+    )
+    assert result["status"] == "unverified"
+    assert result["reason"] == "inconsistent_extraction"
+    assert result["merged"] is False
+    assert app_state.pos == {}
+    # Arithmetic did not close, so code must not overlay a blended quantity.
+    assert result["fields"]["quantity"] == 10

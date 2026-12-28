@@ -1,16 +1,16 @@
 {
   "meta": {
-    "generated_at": "2026-12-26T10:31:00.985039+00:00",
+    "generated_at": "2026-12-28T07:11:58.108979+00:00",
     "provider": "local",
     "model": "Phi-4-mini-instruct-int4-gq-ov on CPU",
     "prompt_versions": {
-      "extraction_v2": "d051f09157d8",
+      "extraction_v5": "1f0ef8c0cfdf",
       "explainer_v1": "35fe74e343c9",
       "judge_v1": "cfa42fd59a8e",
-      "po_ingestion_v1": "bd66f6fbfe36",
-      "grn_ingestion_v1": "121cf83e61f8"
+      "po_ingestion_v2": "8e39c20c99f5",
+      "grn_ingestion_v2": "9b4db41ddc8c"
     },
-    "golden_cases_sha256": "c311bdd694aab3e3d8b340dee6f2e3807eb4cdd65c52449655427ba70aa103d9",
+    "golden_cases_sha256": "72be6ae962ab40c5a0b754daf0c727f14e4f2b69f7c6273d53cfddfb96a3b57f",
     "docling_version": "2.159.1"
   },
   "invoices": [
@@ -27,12 +27,12 @@
       "source_ref": "",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Anand Steel Traders",
@@ -57,12 +57,12 @@
       "source_ref": "",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Horizon Textiles",
@@ -87,12 +87,12 @@
       "source_ref": "",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Prime Logistics Services",
@@ -117,12 +117,12 @@
       "source_ref": "",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Nexus Components Ltd",
@@ -147,12 +147,12 @@
       "source_ref": "",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Sunrise Packaging Co.",
@@ -177,12 +177,12 @@
       "source_ref": "",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Everest Hardware Supplies",
@@ -207,12 +207,12 @@
       "source_ref": "",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Coastal Freight Carriers",
@@ -237,12 +237,12 @@
       "source_ref": "",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Vertex Industrial Tools",
@@ -267,12 +267,12 @@
       "source_ref": "",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Meridian Office Supplies",
@@ -297,12 +297,12 @@
       "source_ref": "PO PO-4471 unit price line",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Kaveri Auto Components",
@@ -327,12 +327,12 @@
       "source_ref": "Goods receipt GRN-9104 for PO PO-4390",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Global Tooling Co.",
@@ -357,12 +357,12 @@
       "source_ref": "Audit log \u2014 Suresh Fasteners Pvt Ltd invoice INV-2231",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Suresh Fasteners Pvt Ltd",
@@ -387,12 +387,12 @@
       "source_ref": "PO feed \u2014 PO-4499 not found",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Veda Logistics",
@@ -417,12 +417,12 @@
       "source_ref": "PO PO-4512 tax schedule",
       "confidence": {
         "vendor": 1.0,
-        "invoice_date": 1.0,
-        "po_reference": 1.0,
+        "unit_price": 1.0,
         "tax_rate": 1.0,
+        "invoice_date": 1.0,
         "invoice_number": 1.0,
-        "quantity": 1.0,
-        "unit_price": 1.0
+        "po_reference": 1.0,
+        "quantity": 1.0
       },
       "fields": {
         "vendor": "Shree Metal Works",
@@ -440,7 +440,7 @@
       "invoice_number": "INV-2278",
       "status": "manual_entry",
       "exception_type": "unreadable_scan",
-      "detail": "Extraction confidence below threshold",
+      "detail": "Extraction could not parse a usable invoice from this document",
       "explanation": null,
       "explanation_source": null,
       "explanation_quality_score": null,
@@ -454,15 +454,7 @@
         "unit_price": 0.25,
         "tax_rate": 0.2
       },
-      "fields": {
-        "vendor": "N?nd? P?ck?",
-        "invoice_number": "___-2278",
-        "invoice_date": "04-12-2026",
-        "po_reference": "__",
-        "quantity": 0,
-        "unit_price": 0.0,
-        "tax_rate": 0.0
-      }
+      "fields": null
     }
   ],
   "audit_log": [
@@ -599,8 +591,8 @@
         "tax_rate": 0.3
       },
       "fields": {
-        "po_number": "P0 N?: __-9900",
-        "vendor": "Bl?ew?ve C?mp?n?nts",
+        "po_number": "-9900",
+        "vendor": "Beverage Companies",
         "quantity": 0,
         "unit_price": 0.0,
         "tax_rate": 0.0

@@ -24,6 +24,11 @@ def load_project_env(root: Path | None = None, environ: dict | None = None) -> N
                 continue
             key, _, value = line.partition("=")
             key = key.strip()
-            value = value.strip().strip('"').strip("'")
+            value = value.strip()
+            # Strip one matching pair of quotes, never chained strips -- those
+            # would also eat a second, literal pair, e.g. '""x""' -> "x"
+            # instead of the intended '"x"'.
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
             if key and key not in env:
                 env[key] = value

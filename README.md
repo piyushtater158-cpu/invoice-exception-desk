@@ -4,7 +4,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue?style=flat-square)](pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?style=flat-square)](requirements.txt)
-[![Tests](https://img.shields.io/badge/tests-236%20passing-brightgreen?style=flat-square)](#testing)
+[![Tests](https://img.shields.io/badge/tests-362%20passing-brightgreen?style=flat-square)](#testing)
 [![LLM](https://img.shields.io/badge/LLM-Phi--4--mini%20(local)-6929c4?style=flat-square)](#cpu-only-no-external-model-routing)
 [![External calls](https://img.shields.io/badge/external%20API%20calls%20in%20production-zero-success?style=flat-square)](#cpu-only-no-external-model-routing)
 [![Deploy](https://img.shields.io/badge/deploy-Google%20Cloud%20Run-4285F4?style=flat-square)](#deployment-google-cloud-run)
@@ -71,8 +71,9 @@ specific tolerance, never to "the model felt confident."
 
 - [`docs/DESIGN.md`](docs/DESIGN.md) — the approved design doc: problem
   statement, premises, decisions (D1-D6), Next Steps, and the CEO/design/eng
-  review concerns that shaped the build. `docs/TODOS.md` cites this by
-  "Next Steps #N."
+  review concerns that shaped the build. That file is a dated 2026-12-21–23
+  snapshot; current deploy and TODO status live in this README and
+  `docs/TODOS.md`.
 - [`docs/STAKEHOLDER_SUMMARY.md`](docs/STAKEHOLDER_SUMMARY.md) — the
   plain-language one-pager written for the hiring panel specifically, not a
   developer.
@@ -80,8 +81,9 @@ specific tolerance, never to "the model felt confident."
   this system implements, written before the code that implements them.
 - [`docs/TODOS.md`](docs/TODOS.md) — open items, honestly tracked, not
   silently dropped.
-- [`prompts/CHANGELOG.md`](prompts/CHANGELOG.md) — the real v1-to-v2 prompt
-  iteration story (a genuine defect found and fixed, not a synthetic one).
+- [`prompts/CHANGELOG.md`](prompts/CHANGELOG.md) — the real prompt
+  iteration story through `extraction_v5` (genuine defects found and fixed,
+  not synthetic ones).
 - [`docs/MODEL_EVAL_LOG.md`](docs/MODEL_EVAL_LOG.md) — model-run scores,
   which eval was a golden sweep versus a prompt probe or deploy check, and
   which raw reports are still in `eval_results/`.
@@ -163,13 +165,13 @@ didn't actually run, and this table holds the same bar.
 
 | Metric | Value | What it means |
 |---|---|---|
-| Extraction latency, CPU (Phi-4-mini, INT4) | **4.97s p50** | In-process OpenVINO inference, no GPU |
+| Extraction latency, CPU (Phi-4-mini, INT4) | **4.98s p50** | In-process OpenVINO inference, no GPU |
 | Extraction latency, Arc iGPU | **4.91s p50** | Near-parity with CPU (~1.2% delta) — no GPU tax to pay |
 | Cold start, snapshot seed | **1.1s** | `SEED_SOURCE=snapshot` bypasses the live LLM reseed entirely |
 | Cold start, old live reseed | **~110s** | What a cold start cost before the snapshot fix (15 real invoices, re-run every boot) |
 | Memory, peak RSS | **~4.64GB** | 2.5GB model weights + 2.14GB KV-cache/activations on first generate |
-| Container memory limit | **8Gi** | Moved from 4Gi once Docling + OpenVINO both load in the same process |
-| Test suite | **236 passed, 0 skipped** | Every test runs unconditionally — there's no external-network client left to skip without a key |
+| Container memory limit | **16Gi** | 8Gi OOMed on first real upload after RapidOCR moved to onnxruntime (8232 MiB used); 4 vCPU required above 8Gi |
+| Test suite | **362 passed, 0 skipped** | Every test runs unconditionally — there's no external-network client left to skip without a key |
 
 ## Running it
 
@@ -191,7 +193,7 @@ are a different local backend, or an explicit offline opt-in for the demo
 # Option A: local mode, Ollama on this machine (no cloud key)
 # Ollama must already be serving on 127.0.0.1:11434
 # GPU acceleration is optional, not required — Ollama runs these models fine
-# on CPU-only machines too (e.g. Render), just slower. On a machine with an
+# on CPU-only machines too, just slower. On a machine with an
 # Intel Arc iGPU, enable it once (Ollama skips iGPUs by default):
 #   [Environment]::SetEnvironmentVariable("OLLAMA_IGPU_ENABLE","1","User")
 #   [Environment]::SetEnvironmentVariable("OLLAMA_VULKAN","1","User")
@@ -234,9 +236,9 @@ uvicorn app:app --reload
 # 1.00 extraction, 14/14 match, 1.00 explanation quality, p50 4.98s / p95
 # 6.50s (eval_results/20261223-214501.md) -- on par with the GPU-based
 # phi4-mini result above, not the 30-90s a generic CPU-inference estimate
-# would suggest. Cloud Run's own 2-vCPU number is confirmed separately below
-# (Deployment section), since cloud vCPUs aren't the same silicon as this
-# machine's.
+# would suggest. Cloud Run's own upload latency is confirmed separately
+# below (Deployment section), since cloud vCPUs aren't the same silicon as
+# this machine's.
 export LLM_PROVIDER=openvino   # optional -- this is the default with no LLM_PROVIDER set
 export LOCAL_DEVICE=CPU
 export LOCAL_MODEL="models/openvino/Phi-4-mini-instruct-int4-gq-ov"
@@ -258,7 +260,7 @@ Then open `http://127.0.0.1:8000/queue`.
 
 ## Local model evals
 
-Scoring stays in `eval_prompts.py` (per-field rupee/quantity/tax tolerances).
+Scoring stays in `evaluation/eval_prompts.py` (per-field rupee/quantity/tax tolerances).
 The sweep CLI reuses those scorers, freezes the judge on `qwen3.5:4b`, and
 picks the smallest download that meets the bars:
 
@@ -283,16 +285,29 @@ If no single model passes every role, the CLI can recommend a split
 extractor/explainer pair. If nothing passes, it reports the miss and does not
 silently default to the tiniest model.
 
+A separate ingestion eval scores five real template files in
+`fixtures/real_samples/` through Docling OCR, extraction, and routing.
+It does not use the golden-set 14/14 bars and does not match those
+samples against `data/purchase_orders.csv`. Reports are written to
+`eval_results/ingestion-<timestamp>.json` and `.md`:
+
+```bash
+python -m evaluation.eval_ingestion
+```
+
 ## Testing
 
 ```bash
 pytest
+ruff check .
 ```
 
-236 tests, TDD throughout (red confirmed before every implementation). Every
+362 tests, TDD throughout (red confirmed before every implementation). Every
 test runs unconditionally — the LLM client tests fake the transport (Ollama)
 or the pipeline (OpenVINO) rather than skipping, since there's no real
-network call to gate on a key anymore.
+network call to gate on a key anymore. The real invoice-image conversion
+test runs Docling OCR; the rest of the Docling unit tests still mock the
+converter.
 
 ## Prompt iteration
 
@@ -313,16 +328,47 @@ Arc iGPU) surfaced a genuine defect: an ambiguous "04-12-2026" date (no month
 name) was read as MM-DD instead of the DD-MM convention these invoices
 actually use, confirmed by calling the extractor directly on that exact case.
 `extraction_v2.md` fixes it with one added sentence; re-verified fixed, golden
-set unaffected (still 14/14). `extraction.py` now loads v2 as the live
-default. Full story in `prompts/CHANGELOG.md`.
+set unaffected (still 14/14).
+
+`extraction_v2.md` has a real v3. Running real, non-synthetic invoice samples
+through the live model (not golden-set cases — every golden/hard case always
+states an explicit PO reference and tax rate, which real invoices don't
+always do) surfaced three genuine defects: a missing tax rate got guessed
+rather than reported absent, a date didn't always get normalized despite the
+prompt's explicit instruction, and a multi-line invoice's blended unit price
+came back with 14 decimal places. `extraction_v3.md` fixes the prompt side;
+`InvoiceFields` (`core/extraction.py`) backs each fix with a code-level
+guarantee that doesn't depend on the model's wording compliance (`tax_rate`
+is now nullable and routes an incomplete extraction to manual_entry; dates
+and prices are validated/rounded regardless of what the model returned).
+Re-verified against the live model after the fix; golden set unaffected
+(still 14/14).
+
+`extraction_v3.md` has a real v4. The 2026-12-26 real-sample ingestion eval
+converted 5/5 but mean labeled extraction was 0.41, because the model was
+given flattened Docling text and had to invent vendors and multi-line
+blends. `extraction_v4.md` (and `po_ingestion_v2.md` / `grn_ingestion_v2.md`)
+read the Docling toolkit JSON, name letterhead versus customer-party roles,
+and copy code-computed blended totals only when line math closes.
+`extraction_v4.md` has a real v5. The snapshot regenerated with v4 returned
+tax rates as fractions (0.12 for 12%) on two clean golden invoices, dropping
+golden match to 12/14. `extraction_v5.md` restores the percentage convention
+and is the live default in `core/extraction.py`. The snapshot regenerated
+with v5 matches 14/14 again. Full story in `prompts/CHANGELOG.md`.
 
 ## Document intake
 
 `/documents` is a real intake system, not a replay of fixed samples. Submit a
 PDF, DOCX, or image (any type `docling` actually parses); `docling_adapter.py`
-runs real Docling conversion — verified by hand against both a real PDF
-(Docling's layout/OCR model, downloaded once from Hugging Face Hub and cached
-locally) and a real plain-text file. The converted text goes through
+runs real Docling conversion on RapidOCR's onnxruntime backend (the torch
+RapidOCR checkpoints fail to load on torch 2.16). A real invoice image
+(`fixtures/real_samples/IN1.png`) converts in the regular pytest suite.
+Conversion now keeps a toolkit JSON envelope: full text including furniture
+and picture children, labeled blocks, tables, parsed line items,
+code-computed totals, document-level confidence, and a consistency report.
+The extractor reads that JSON. Blended quantity and unit price are computed
+in code when line arithmetic closes; match still uses those two figures.
+The converted document goes through
 `document_ingestion.py`'s shared pipeline via `document_types.py`'s registry
 (`doc_type -> schema, prompt, required_fields, merge_fn` — invoice/po/grn
 today, a 4th real type is a registry entry, not new route code).
@@ -332,7 +378,10 @@ state: a PO/GRN updates `app.state.pos`/`grns` so future invoice matching
 sees it for real; an invoice runs the actual `three_way_match` and lands in
 the real queue. An **unverified** result is shown but never merged — same
 "never compare against an unverified number" principle as everywhere else in
-this app. This is a deliberate extension of the no-auth posture (D3): an
+this app. Routing priority is parse failure, then confidence unavailable,
+then low confidence, then incomplete extraction, then inconsistent
+extraction (line math or identity fields that disagree with the page).
+This is a deliberate extension of the no-auth posture (D3): an
 unauthenticated, unlisted-URL app now has a write surface that can alter live
 match outcomes, accepted explicitly after the tradeoff was raised.
 
@@ -361,30 +410,31 @@ document is a live/local-mode feature, and the `/documents` page says so.
 
 Moved off Render: Render's free tier (512MB RAM) can't run Docling + torch
 for the real document-upload path, and Hugging Face Spaces' Docker SDK now
-requires a paid plan. Cloud Run gives 4GB/2 vCPU on a scale-to-zero billing
-model with no local Docker daemon required to deploy (`--source .` triggers
-a remote Cloud Build).
+requires a paid plan. Cloud Run is the current host, deployed at **16Gi /
+4 vCPU** on a scale-to-zero billing model with no local Docker daemon
+required (`--source .` triggers a remote Cloud Build).
 
 **What's different from a plain "pip install and run":**
 - `Dockerfile` installs CPU-only torch first (PyTorch's own documented
   `--extra-index-url` pattern) — plain `pip install docling` on linux/amd64
   pulls ~2.5-3GB of unused CUDA wheels otherwise.
 - Docling's layout/tableformer/rapidocr weights are pre-baked into the image
-  at build time (`docling-tools models download`), so a cold-started
-  container never reaches Hugging Face Hub on a reviewer's first upload.
+  at build time (`docling-tools models download`, RapidOCR onnxruntime
+  checkpoints), so a cold-started container never reaches Hugging Face Hub
+  on a reviewer's first upload.
 - The 15-invoice demo seed runs from a **committed snapshot**
   (`SEED_SOURCE=snapshot`, the image's default), not a live LLM re-run on
-  every cold start — see `seed_snapshot.py`'s module docstring and the mode
-  banner at the top of every page. `/documents/submit` (real uploads) stays
-  fully live regardless; the snapshot governs the demo seed only. This also
-  closes the old "live-mode startup unsafe for a cold restart" risk outright
-  rather than working around it.
+  every cold start — see `config/seed_snapshot.py`'s module docstring and
+  the mode banner at the top of every page. `/documents/submit` (real
+  uploads) stays fully live regardless; the snapshot governs the demo seed
+  only. This also closes the old "live-mode startup unsafe for a cold
+  restart" risk outright rather than working around it.
 
 **Deploy:**
 ```bash
 gcloud auth login
 gcloud config set project YOUR_PROJECT_ID
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com
 
 # Mandatory first: bake the snapshot against the real local model, then
 # commit it. No key of any kind is needed for this, and the deployed
@@ -396,7 +446,7 @@ gcloud run deploy invoice-exception-desk \
   --source . \
   --region=us-central1 \
   --allow-unauthenticated \
-  --memory=8Gi --cpu=2 \
+  --memory=16Gi --cpu=4 \
   --min-instances=0 --max-instances=2 --concurrency=8 \
   --timeout=600 --cpu-boost
 ```
@@ -416,14 +466,19 @@ A real `/documents/submit` upload is extracted entirely in-process by
 `llm_client.OpenVINOClient` running `OpenVINO/Phi-4-mini-instruct-int4-gq-ov`
 (baked into the image at build time, `Dockerfile`'s `huggingface_hub.
 snapshot_download` step) — never routed to OpenRouter or any other external
-model provider. `--memory` moved from 4Gi to **8Gi** for this: measured
-locally (Intel Core Ultra 5 225H, in-process, same libraries the container
-runs), the OpenVINO pipeline alone peaks at **~4.64GB RSS** after model
-load + first inference (model load: ~2.5GB; a further ~2.1GB during the
-first generate call, for KV-cache/activation buffers — stable after that,
-confirmed by a second call showing no further growth). That's before
-Docling's own torch/rapidocr pipeline is counted in the same process, which
-is why 4Gi (the figure that worked for Docling alone) wasn't going to hold.
+model provider. `--memory` moved from 4Gi to **8Gi** when OpenVINO and
+Docling first shared a process, then to **16Gi** (and `--cpu` from 2 to
+**4**, Cloud Run's minimum for memory above 8Gi) after the 2026-12-26
+onnxruntime OCR redeploy: revision `invoice-exception-desk-00005-j5f`
+terminated the first `IN1.png` `/documents/submit` at **8232 MiB** against
+the 8192 MiB cap. Measured locally on the same libraries (Intel Core
+Ultra 5 225H, in-process), the OpenVINO pipeline alone peaks at **~4.64GB
+RSS** after model load + first inference (model load: ~2.5GB; a further
+~2.1GB during the first generate call, for KV-cache/activation buffers —
+stable after that, confirmed by a second call showing no further growth).
+That's before Docling's own torch/rapidocr pipeline is counted in the same
+process, which is why 4Gi (the figure that worked for Docling alone)
+wasn't going to hold.
 
 <details>
 <summary><b>Measured on the real redeploy (2026-12-23), not assumed from the local probe alone</b></summary>
@@ -444,12 +499,15 @@ is why 4Gi (the figure that worked for Docling alone) wasn't going to hold.
   submissions extracted every field correctly (vendor, invoice number,
   date, PO reference, quantity, unit price, tax rate all exact matches
   against the real input text). Notably slower than this machine's local
-  p50 of 4.98s for the same model — Cloud Run's 2 vCPU is evidently weaker
-  or more throttled for this workload than a dedicated Ultra 5 225H core;
-  reported honestly rather than assumed to carry over from the local
-  number, which is exactly why this step existed.
-- 8Gi held with zero OOM: `gcloud logging read` over the test window shows
-  **zero ERROR-severity entries** and no crash/restart.
+  p50 of 4.98s for the same model — that revision's 2 vCPU was evidently
+  weaker or more throttled for this workload than a dedicated Ultra 5 225H
+  core; reported honestly rather than assumed to carry over from the local
+  number, which is exactly why this step existed. The current deploy
+  command is `--memory=16Gi --cpu=4`.
+- 8Gi held with zero OOM on that 2026-12-23 revision: `gcloud logging read`
+  over the test window shows **zero ERROR-severity entries** and no
+  crash/restart. The later 2026-12-26 onnxruntime OCR redeploy OOMed at
+  8Gi; the live limit is 16Gi.
 - Confirmed no external model routing: the only log lines mentioning
   "openrouter" are Cloud Run's own historical audit-log snapshots of the
   *previous* revisions' now-removed config (`OPENROUTER_API_KEY` env/secret
@@ -470,7 +528,7 @@ is why 4Gi (the figure that worked for Docling alone) wasn't going to hold.
 - First real upload (`/documents/submit`) after a cold start: **~55s** —
   the one-time cost of lazily importing torch and loading Docling's
   layout/OCR models into memory (`docling_adapter._get_converter()`'s
-  lazy-build, by design — see Phase 2's module docstring). Every upload
+  lazy-build, by design — see that module's docstring). Every upload
   after that on the same warm instance: **~2-5s**. Worth knowing if a
   reviewer's very first click happens to be an upload rather than the queue.
 - Verified against real files, not just unit tests: a real PDF
@@ -482,11 +540,12 @@ is why 4Gi (the figure that worked for Docling alone) wasn't going to hold.
   floor correctly overriding Docling's otherwise-high OCR-clarity score).
 - Zero ERROR-severity log entries during or after these tests — no OOM, no
   crash.
-- One real deploy-time fix needed beyond what local testing caught: the
-  Cloud Run service's default compute service account had no Secret
-  Manager access until granted explicitly
+- One real deploy-time fix needed beyond what local testing caught on that
+  first OpenRouter-era deploy: the Cloud Run service's default compute
+  service account had no Secret Manager access until granted explicitly
   (`gcloud secrets add-iam-policy-binding ... --role=roles/secretmanager.secretAccessor`)
-  — not obvious from local runs, where the key just comes from `.env`.
+  — not obvious from local runs, where the key just came from `.env`.
+  The current local-model deploy needs no Secret Manager binding.
 
 </details>
 
@@ -500,6 +559,16 @@ recorder — not something done from here.
   submitted document (`/documents`) goes through real Docling conversion.
   The seeded golden set is intentionally left alone so the documented
   "15 invoices" figure and existing test suite stay stable.
+- The 2026-12-26 `extraction_v3` probe used hand-transcribed text from five
+  real samples because Docling OCR could not run on this machine at the
+  time. Those files now have a separate ingestion eval
+  (`python -m evaluation.eval_ingestion`). On 2026-12-27, Phi-4-mini CPU
+  with the toolkit JSON path and `extraction_v4` converted 5/5 and agreed
+  with expected routing on 5/5; mean labeled extraction was 0.76 (up from
+  0.41 on 2026-12-26). That eval has not been re-run on `extraction_v5`.
+  PO1 still OCRs `001` as `00s` and PO2 still OCRs one amount as 5955.00;
+  those two route unverified / inconsistent_extraction rather than ready.
+  That is not a golden-set score.
 - Real-upload confidence (`/documents/submit`) is Docling's real
   `ConfidenceReport.low_score`, but it is **document-level, never per-field**
   — Docling has no field-to-score mapping at all, so there is no way to show
@@ -517,5 +586,5 @@ recorder — not something done from here.
   rest of the app's state.
 - No demo video recorded yet (Next Steps #10) — still needs a human with a
   screen recorder, not something done from here.
-- No CI workflow yet — `pytest`'s 236/0 is run and verified by hand before
+- No CI workflow yet — `pytest`'s 362/0 is run and verified by hand before
   each push, not enforced automatically on every PR.

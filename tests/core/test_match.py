@@ -6,9 +6,15 @@ golden case through the real matcher.
 import pytest
 
 from core.extraction import InvoiceFields
-from core.match import three_way_match, PurchaseOrder, GoodsReceipt
-from core.storage import Storage, AuditLogEntry
-from evaluation.golden_set import ExceptionType, load_golden_cases, load_purchase_orders, load_goods_receipts, load_seed_audit_log
+from core.match import GoodsReceipt, PurchaseOrder, three_way_match
+from core.storage import AuditLogEntry, Storage
+from evaluation.golden_set import (
+    ExceptionType,
+    load_golden_cases,
+    load_goods_receipts,
+    load_purchase_orders,
+    load_seed_audit_log,
+)
 
 
 def make_fields(**overrides) -> InvoiceFields:
@@ -200,6 +206,25 @@ def test_quantity_mismatch_without_a_grn_says_so_in_the_source_ref():
     po = make_po(po_number="PO-777")
     result = three_way_match(make_fields(po_reference="PO-777", quantity=99), po=po, grn=None, storage=_s())
     assert result.source_ref == "PO PO-777 (no goods receipt on file)"
+
+
+def test_missing_grn_never_auto_passes_a_zero_quantity_invoice():
+    po = make_po(po_number="PO-777", quantity=0, unit_price=100.0)
+    result = three_way_match(make_fields(po_reference="PO-777", quantity=0, unit_price=100.0), po=po, grn=None, storage=_s())
+    assert result.status == "flagged"
+    assert result.exception_type == ExceptionType.QUANTITY_MISMATCH
+
+
+def test_null_tax_rate_does_not_crash_three_way_match():
+    result = three_way_match(make_fields(tax_rate=None), po=make_po(), grn=make_grn(), storage=_s())
+    assert result.status == "flagged"
+    assert result.exception_type == ExceptionType.INCOMPLETE_EXTRACTION
+
+
+def test_zero_po_unit_price_flags_instead_of_dividing_by_zero():
+    result = three_way_match(make_fields(), po=make_po(unit_price=0.0), grn=make_grn(), storage=_s())
+    assert result.status == "flagged"
+    assert result.exception_type == ExceptionType.PRICE_MISMATCH
 
 
 def test_tax_mismatch_source_ref_names_the_po():

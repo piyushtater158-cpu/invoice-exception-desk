@@ -23,12 +23,13 @@ def test_load_prompt_missing_file_raises_clear_error():
 def test_extraction_module_prompt_comes_from_the_file():
     from core import extraction
 
-    # v2 is the live default since 2026-12-23 (prompts/CHANGELOG.md): a real
-    # extraction defect was found and fixed (ambiguous DD-MM vs MM-DD dates).
-    assert extraction.EXTRACTION_SYSTEM_PROMPT == load_prompt("extraction_v2")
+    # v5 is the live default since 2026-12-28 (prompts/CHANGELOG.md): v4's
+    # toolkit-JSON prompt with the tax-rate percentage convention restored.
+    assert load_prompt("extraction_v5") == extraction.EXTRACTION_SYSTEM_PROMPT
+    assert "18.0 for 18%" in extraction.EXTRACTION_SYSTEM_PROMPT
 
 
 def test_explainer_module_prompt_comes_from_the_file():
     from core import explainer
 
-    assert explainer.EXPLAINER_SYSTEM_PROMPT == load_prompt("explainer_v1")
+    assert load_prompt("explainer_v1") == explainer.EXPLAINER_SYSTEM_PROMPT

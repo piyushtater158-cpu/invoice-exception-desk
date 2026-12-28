@@ -1,7 +1,6 @@
 """Tests for app.py's FastAPI routes. Forces DEMO_FIXTURE_MODE=1 so the suite
-never makes a real network call — this is an integration test of the routes/
-wiring, not of a live LLM (that's the separate, explicitly-skipped test in
-test_llm_client.py).
+never loads a real model — this is an integration test of the routes/wiring,
+not of a live LLM.
 """
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +12,7 @@ def client(monkeypatch):
     monkeypatch.setenv("DEMO_FIXTURE_MODE", "1")
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     import importlib
+
     import app as app_module
 
     importlib.reload(app_module)  # re-run startup wiring fresh per test
@@ -133,6 +133,24 @@ def test_invoice_detail_manual_entry_case_shows_scan_source_citation(client):
     assert "Source: Scanned PDF, page 1 (OCR confidence 0.29 avg)" in response.text
 
 
+def test_invoice_detail_incomplete_extraction_shows_missing_tax_rate(client):
+    storage = client.app.state.storage
+    invoice = storage.get_invoice("clean-01")
+    storage.update_invoice(
+        "clean-01",
+        {
+            "status": "manual_entry",
+            "exception_type": "incomplete_extraction",
+            "fields": {**invoice["fields"], "tax_rate": None},
+        },
+    )
+    response = client.get("/invoice/clean-01")
+    assert response.status_code == 200
+    assert "Not stated" in response.text
+    assert "None%" not in response.text
+    assert "A required field was not stated" in response.text
+
+
 def test_invoice_detail_unknown_id_is_404(client):
     response = client.get("/invoice/does-not-exist")
     assert response.status_code == 404
@@ -172,6 +190,21 @@ def test_scorecard_renders_straight_through_rate(client):
     response = client.get("/scorecard")
     assert response.status_code == 200
     assert "straight-through" in response.text.lower()
+
+
+def test_scorecard_straight_through_rate_ignores_human_approved_exceptions(client):
+    import re
+
+    def stp(html: str) -> int:
+        match = re.search(r'class="figure mono">(\d+)%</div>\s*<div class="label">Straight-through rate', html)
+        assert match, html
+        return int(match.group(1))
+
+    before = stp(client.get("/scorecard").text)
+    approve = client.post("/invoice/exc-price-01/approve", follow_redirects=False)
+    assert approve.status_code == 303
+    after = stp(client.get("/scorecard").text)
+    assert after == before
 
 
 def test_scorecard_labels_fixture_mode_accuracy_as_not_a_real_eval(client):
@@ -221,6 +254,25 @@ def test_documents_page_shows_unverified_status_for_garbled_samples(client):
     assert "unverified" in response.text.lower()
 
 
+def test_documents_page_includes_hold_on_wait_state(client):
+    # Uploads are a blocking POST that can take tens of seconds to over a
+    # minute. The idle Documents screen must already contain the hold-on
+    # wait copy, duration hint, and no-JS fallback so a submit can switch
+    # to that state instead of looking frozen.
+    response = client.get("/documents")
+    assert response.status_code == 200
+    text = response.text
+    lowered = text.lower()
+    assert 'id="ingest-wait"' in text
+    assert "hold on" in lowered
+    assert "keep this tab open" in lowered
+    assert "can take a minute" in lowered
+    assert "stay still until ingestion finishes" in lowered
+    assert 'name="viewport"' in client.get("/queue").text
+    assert 'role="status"' in text
+    assert "aria-live" in lowered
+
+
 def test_submit_document_rejects_unknown_doc_type(client):
     response = client.post(
         "/documents/submit",
@@ -257,9 +309,8 @@ def test_submit_document_non_pdf_upload_is_unverified_for_confidence_unavailable
     # merely because fixture mode didn't recognize the prompt.
     import json
 
-    from llm.llm_client import FakeLLMClient
-
     import app as app_module
+    from llm.llm_client import FakeLLMClient
 
     app_module.app.state.llm = FakeLLMClient(
         response=json.dumps(
@@ -369,8 +420,8 @@ def test_openvino_provider_selects_cpu_client(monkeypatch):
     # this device value was never exercised anywhere before (only NPU, in
     # test_openvino_provider_selects_npu_client above). Confirms the
     # resolver passes LOCAL_DEVICE=CPU through unchanged; the resolver
-    # itself needed no code change for this (app.py:80-86), only the
-    # Dockerfile's env defaults did.
+    # itself needed no code change for this, only the Dockerfile's env
+    # defaults did.
     monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
     monkeypatch.setenv("LLM_PROVIDER", "openvino")
     monkeypatch.setenv("LOCAL_MODEL", "models/openvino/Phi-4-mini-instruct-int4-gq-ov")
@@ -447,3 +498,44 @@ def test_unknown_llm_provider_raises(monkeypatch):
 
     with pytest.raises(RuntimeError, match="Unknown LLM_PROVIDER"):
         app_module._build_llm_and_mode()
+
+
+def test_unknown_seed_source_raises(monkeypatch):
+    monkeypatch.setenv("INVOICE_EXCEPTION_DESK_SKIP_DOTENV", "1")
+    monkeypatch.setenv("DEMO_FIXTURE_MODE", "1")
+    monkeypatch.setenv("SEED_SOURCE", "not-a-source")
+    import importlib
+
+    import app as app_module
+
+    with pytest.raises(RuntimeError, match="Unknown SEED_SOURCE"):
+        importlib.reload(app_module)
+
+
+def test_approve_action_on_an_unknown_invoice_id_is_404(client):
+    response = client.post("/invoice/does-not-exist/approve")
+    assert response.status_code == 404
+
+
+def test_build_comparison_reports_fields_missing_without_a_po_or_grn_lookup():
+    # A hard parse exception (not low_confidence) leaves routing.fields None,
+    # so the manual_entry record has no fields at all -- _build_comparison
+    # must degrade to a flag rather than KeyError on a missing "po_reference".
+    import app as app_module
+
+    comparison = app_module._build_comparison({"fields": None}, pos={}, grns={})
+    assert comparison == {"fields_missing": True, "po": None, "grn": None, "po_missing": False, "grn_missing": False}
+
+
+def test_scorecard_computes_a_real_extraction_accuracy_in_local_mode(client):
+    # FixtureLLMClient's canned responses are each case's own ground truth, so
+    # every invoice's fields match its golden case exactly -- forcing
+    # mode="local" exercises the real score_extraction_accuracy aggregation
+    # (app.py's only local-mode-gated branch) without a live model call, and
+    # the expected result is an exact 100%.
+    import app as app_module
+
+    app_module.app.state.mode = "local"
+    response = client.get("/scorecard")
+    assert response.status_code == 200
+    assert "100%" in response.text

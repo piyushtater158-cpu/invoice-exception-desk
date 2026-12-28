@@ -8,17 +8,17 @@ import pytest
 
 from core.extraction import InvoiceFields
 from evaluation.eval_prompts import (
-    score_extraction_accuracy,
-    score_explanation_quality,
-    judge_explanation_quality,
+    ALL_FIELDS,
+    CURRENCY_FIELDS,
+    DATE_FIELDS,
+    PERCENTAGE_FIELDS,
+    QUANTITY_FIELDS,
+    TEXT_FIELDS,
     JudgeError,
     RubricScores,
-    ALL_FIELDS,
-    TEXT_FIELDS,
-    DATE_FIELDS,
-    CURRENCY_FIELDS,
-    QUANTITY_FIELDS,
-    PERCENTAGE_FIELDS,
+    judge_explanation_quality,
+    score_explanation_quality,
+    score_extraction_accuracy,
 )
 from llm.llm_client import FakeLLMClient, LLMCallError
 
@@ -27,7 +27,7 @@ def test_all_fields_categorization_matches_the_schema_exactly():
     """If a field is ever added to/removed from InvoiceFields, this test fails
     until eval_prompts.py's tolerance-rule categorization is updated to match —
     the schema and the scoring rules can never silently drift apart (D2)."""
-    assert ALL_FIELDS == set(InvoiceFields.model_fields.keys())
+    assert set(InvoiceFields.model_fields.keys()) == ALL_FIELDS
 
 
 def test_every_field_has_exactly_one_tolerance_rule():
@@ -170,6 +170,29 @@ def test_overall_score_is_fraction_of_seven_fields_correct():
     assert result.overall_score == pytest.approx(6 / 7)
 
 
+def test_date_unparseable_format_fails_rather_than_raising():
+    extracted = perfect_extraction()
+    extracted["invoice_date"] = "not a date at all"
+    result = score_extraction_accuracy(extracted, EXPECTED)
+    assert result.field_correct["invoice_date"] is False
+
+
+def test_tax_rate_null_against_null_ground_truth_passes():
+    """A real invoice can state no tax rate at all (core/extraction.py's
+    InvoiceFields.tax_rate is nullable) -- scoring a null extraction must
+    neither crash on float(None) nor silently coerce null to 0.0."""
+    extracted = {**perfect_extraction(), "tax_rate": None}
+    expected = {**EXPECTED, "tax_rate": None}
+    result = score_extraction_accuracy(extracted, expected)
+    assert result.field_correct["tax_rate"] is True
+
+
+def test_tax_rate_null_against_a_real_ground_truth_fails():
+    extracted = {**perfect_extraction(), "tax_rate": None}
+    result = score_extraction_accuracy(extracted, EXPECTED)
+    assert result.field_correct["tax_rate"] is False
+
+
 # ---- Explanation quality rubric ----
 
 
@@ -227,6 +250,28 @@ def test_judge_raises_on_malformed_json():
 
 def test_judge_raises_on_missing_rubric_keys():
     llm = FakeLLMClient(response='{"correct_figures": true}')
+    with pytest.raises(JudgeError):
+        judge_explanation_quality(explanation="x", match_detail="y", llm=llm)
+
+
+def test_judge_correctly_interprets_the_literal_string_false_as_false():
+    """Regression test: hand-unpacking used to do bool(data["key"]), which
+    scores any non-empty string -- including the literal word "false" -- as
+    True, a real grading bug. RubricScores.model_validate parses "false" as
+    the boolean False, not a truthy string."""
+    llm = FakeLLMClient(
+        response='{"correct_figures": "false", "genuine_source_reference": true, '
+        '"actionable_suggestion": true, "plain_english_tone": true}'
+    )
+    scores = judge_explanation_quality(explanation="x", match_detail="y", llm=llm)
+    assert scores.correct_figures is False
+
+
+def test_judge_raises_on_a_truly_non_boolean_value():
+    llm = FakeLLMClient(
+        response='{"correct_figures": "not-a-boolean", "genuine_source_reference": true, '
+        '"actionable_suggestion": true, "plain_english_tone": true}'
+    )
     with pytest.raises(JudgeError):
         judge_explanation_quality(explanation="x", match_detail="y", llm=llm)
 

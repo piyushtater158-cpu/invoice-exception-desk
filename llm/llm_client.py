@@ -8,13 +8,12 @@ provider. FakeLLMClient is for unit tests: no network, ever.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Protocol
 
 import httpx
 
-from paths import MODELS_DIR
+from paths import MODELS_DIR, resolve_under_project_root
 
 OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
 OLLAMA_DUMMY_KEY = "ollama"
@@ -28,12 +27,21 @@ class LLMCallError(Exception):
 
 
 class LLMClient(Protocol):
+    # True only for FixtureLLMClient (offline demo mode) -- core/pipeline.py
+    # and ingestion/document_types.py read this directly to label explanations
+    # "fixture" vs "llm" and to skip the judge pass, so every implementation
+    # declares it explicitly rather than callers falling back to a guessed
+    # default for whichever client forgot to.
+    is_fixture: bool
+
     def complete(self, system: str, user: str, json_schema: dict | None = None) -> str: ...
 
 
 class FakeLLMClient:
     """Test double. Records every call for assertions; can be configured to
     return a canned response or raise a given error."""
+
+    is_fixture = False
 
     def __init__(self, response: str = "", raise_error: Exception | None = None):
         self.response = response
@@ -53,11 +61,11 @@ class FakeLLMClient:
 class FixtureLLMClient:
     """Offline demo mode: exact-match lookup of canned responses by user prompt,
     built from golden_cases.json's own ground truth. Used only when
-    DEMO_FIXTURE_MODE=1 is explicitly set (never a silent fallback when a real
-    key is simply missing — see app.py's startup check) so a reviewer can never
-    mistake fixture output for a real LLM call. `is_fixture` lets app.py label
-    the UI accordingly, and raises loudly on an unrecognized prompt rather than
-    guessing."""
+    LLM_PROVIDER=fixture or DEMO_FIXTURE_MODE=1 is explicitly set (never a
+    silent fallback — a missing provider defaults to the local OpenVINO
+    model) so a reviewer can never mistake fixture output for a real LLM
+    call. `is_fixture` lets app.py label the UI accordingly, and raises
+    loudly on an unrecognized prompt rather than guessing."""
 
     is_fixture = True
 
@@ -70,8 +78,14 @@ class FixtureLLMClient:
         return self.responses[user]
 
 
+_HTTP_BAD_REQUEST = 400
+_HTTP_UNPROCESSABLE = 422
+
+
 class OpenAICompatibleClient:
     """Chat-completions adapter for any OpenAI-compatible server."""
+
+    is_fixture = False
 
     def __init__(
         self,
@@ -88,6 +102,14 @@ class OpenAICompatibleClient:
         self.timeout = timeout
         self.disable_thinking = disable_thinking
         self.provider_label = provider_label
+
+    def _post(self, client: httpx.Client, payload: dict) -> httpx.Response:
+        return client.post(
+            f"{self.base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            json=payload,
+            timeout=self.timeout,
+        )
 
     def complete(self, system: str, user: str, json_schema: dict | None = None) -> str:
         payload: dict = {
@@ -115,26 +137,12 @@ class OpenAICompatibleClient:
 
         try:
             with httpx.Client() as client:
-                response = client.post(
-                    f"{self.base_url}/chat/completions",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                    json=payload,
-                    timeout=self.timeout,
-                )
-                if (
-                    json_schema is not None
-                    and response.status_code in (400, 422)
-                ):
+                response = self._post(client, payload)
+                if json_schema is not None and response.status_code in (_HTTP_BAD_REQUEST, _HTTP_UNPROCESSABLE):
                     # Some local models reject json_schema; retry as json_object
                     # so the sweep can still score parseable output.
-                    fallback = dict(payload)
-                    fallback["response_format"] = {"type": "json_object"}
-                    response = client.post(
-                        f"{self.base_url}/chat/completions",
-                        headers={"Authorization": f"Bearer {self.api_key}"},
-                        json=fallback,
-                        timeout=self.timeout,
-                    )
+                    fallback = {**payload, "response_format": {"type": "json_object"}}
+                    response = self._post(client, fallback)
         except httpx.HTTPError as e:
             raise LLMCallError(f"{self.provider_label} request failed: {e}") from e
 
@@ -172,17 +180,20 @@ class OllamaClient(OpenAICompatibleClient):
 
 
 class OpenVINOClient:
-    """Local OpenVINO GenAI adapter. Default device is Intel AI Boost (NPU).
+    """Local OpenVINO GenAI adapter. Default device is CPU, matching
+    app.py and the Cloud Run image; NPU and GPU remain explicit options.
 
     The NPU path needs an OpenVINO IR directory, not an Ollama GGUF tag, and
     NPU compiles are cached under models/openvino/npu_cache. JSON schema
     constraints use GenAI structured output when a schema is supplied.
     """
 
+    is_fixture = False
+
     def __init__(
         self,
         model: str,
-        device: str = "NPU",
+        device: str = "CPU",
         cache_dir: str | None = None,
         max_prompt_len: int = 1536,
         min_response_len: int = 256,
@@ -190,7 +201,10 @@ class OpenVINOClient:
         pipeline=None,
         genai_module=None,
     ):
-        self.model = model
+        # Resolved once here, not by every caller -- app.py used to repeat
+        # this same "relative to PROJECT_ROOT" resolution before constructing
+        # this class.
+        self.model = str(resolve_under_project_root(model))
         self.device = device.upper()
         self.cache_dir = cache_dir or OPENVINO_CACHE_DIR
         self.max_prompt_len = max_prompt_len
@@ -199,15 +213,20 @@ class OpenVINOClient:
         self._pipeline = pipeline
         self._ov_genai = genai_module
 
-    def _load_pipeline(self):
-        if self._pipeline is not None:
-            return self._pipeline
+    @staticmethod
+    def _import_openvino_genai():
         try:
             import openvino_genai as ov_genai
         except ImportError as e:
             raise LLMCallError(
                 "OpenVINO GenAI is not installed. pip install openvino openvino-genai"
             ) from e
+        return ov_genai
+
+    def _load_pipeline(self):
+        if self._pipeline is not None:
+            return self._pipeline
+        ov_genai = self._import_openvino_genai()
         model_path = Path(self.model)
         if not model_path.exists():
             raise LLMCallError(f"OpenVINO model directory not found: {self.model}")
@@ -231,14 +250,8 @@ class OpenVINOClient:
     def _genai(self):
         if self._ov_genai is not None:
             return self._ov_genai
-        try:
-            import openvino_genai as ov_genai
-        except ImportError as e:
-            raise LLMCallError(
-                "OpenVINO GenAI is not installed. pip install openvino openvino-genai"
-            ) from e
-        self._ov_genai = ov_genai
-        return ov_genai
+        self._ov_genai = self._import_openvino_genai()
+        return self._ov_genai
 
     def complete(self, system: str, user: str, json_schema: dict | None = None) -> str:
         pipeline = self._load_pipeline()
@@ -263,10 +276,12 @@ class OpenVINOClient:
             result = pipeline.generate(chat, config)
         except Exception as e:
             raise LLMCallError(f"OpenVINO {self.device} generate failed: {e}") from e
-        if hasattr(result, "texts"):
-            content = result.texts[0]
-        else:
-            content = str(result)
+        texts = getattr(result, "texts", None)
+        if texts is not None:
+            if not texts or not texts[0]:
+                raise LLMCallError(f"OpenVINO {self.device} returned an empty message")
+            return texts[0]
+        content = str(result)
         if not content:
             raise LLMCallError(f"OpenVINO {self.device} returned an empty message")
         return content
