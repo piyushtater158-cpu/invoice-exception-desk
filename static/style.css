@@ -1,6 +1,6 @@
 /* Visual language carried over from designs/mockup-exception-desk.html (v4,
-   "premium glassmorphic" — approved in /design-shotgun). No Ford logo/wordmark
-   anywhere — independent portfolio project. */
+   "premium glassmorphic" — approved in /design-shotgun). No trademarked
+   logo/wordmark anywhere — independent portfolio project. */
 
 /* Self-hosted, no CDN fetch (T10 gap close): the font-family declarations
    below used to name "Inter"/"JetBrains Mono" with no actual font file
@@ -42,8 +42,8 @@
 }
 
 :root{
-  --ford-blue:#00338d;
-  --ford-blue-dark:#001f54;
+  --brand-blue:#00338d;
+  --brand-blue-dark:#001f54;
   --accent:#0062cc;
   --bg:#f3f5f8;
   --panel:#ffffff;
@@ -79,7 +79,7 @@ body{
 :focus-visible{outline:3px solid var(--accent); outline-offset:2px;}
 
 header{
-  background:linear-gradient(180deg,var(--ford-blue) 0%, var(--ford-blue-dark) 100%);
+  background:linear-gradient(180deg,var(--brand-blue) 0%, var(--brand-blue-dark) 100%);
   color:#fff; padding:20px 32px; display:flex; align-items:center; justify-content:space-between;
   box-shadow:0 6px 18px -6px rgba(0,24,64,.28);
 }
@@ -107,10 +107,10 @@ header nav a{
 }
 header nav a:hover{background:rgba(255,255,255,.12); color:#fff;}
 header nav a.active{
-  background:#fff; color:var(--ford-blue); font-weight:600;
+  background:#fff; color:var(--brand-blue); font-weight:600;
   box-shadow:0 1px 2px rgba(0,16,48,.26), 0 3px 10px -4px rgba(0,16,48,.4);
 }
-header nav a.active:hover{background:#fff; color:var(--ford-blue);}
+header nav a.active:hover{background:#fff; color:var(--brand-blue);}
 header nav a:focus-visible{outline:3px solid #fff; outline-offset:2px;}
 
 .mode-banner{
@@ -189,7 +189,7 @@ tbody tr.selected{background:#eef4ff;}
 .score-card.primary{padding:30px 22px;}
 .score-card.primary .figure{font-size:48px;}
 .score-card.primary .gauge{width:132px; height:132px;}
-.score-card .figure{font-size:30px; font-weight:700; color:var(--ford-blue); margin:8px 0 2px;}
+.score-card .figure{font-size:30px; font-weight:700; color:var(--brand-blue); margin:8px 0 2px;}
 .score-card .label{font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px;}
 .gauge{
   width:84px; height:84px; margin:0 auto 8px;
@@ -215,7 +215,7 @@ tbody tr.selected{background:#eef4ff;}
 .ingest-grid th, .ingest-grid td{white-space:nowrap; padding:8px 12px;}
 .ingest-issue-list{margin:8px 0 0 18px; padding:0;}
 .ingest-json{margin-top:12px;}
-.ingest-json summary{cursor:pointer; font-weight:600; color:var(--ford-blue);}
+.ingest-json summary{cursor:pointer; font-weight:600; color:var(--brand-blue);}
 .ingest-json pre{
   margin:8px 0 0; padding:12px; overflow:auto; max-height:360px;
   background:#f7f9fc; border:1px solid var(--line); border-radius:8px;
@@ -230,12 +230,12 @@ tbody tr.selected{background:#eef4ff;}
 }
 .ingest-wait[hidden]{display:none;}
 .ingest-wait-copy strong{
-  display:block; font-size:16px; color:var(--ford-blue); margin-bottom:6px;
+  display:block; font-size:16px; color:var(--brand-blue); margin-bottom:6px;
 }
 .ingest-wait-copy p{margin:0; font-size:13.5px; line-height:1.55; color:#2a3645;}
 .ingest-spinner{
   flex:none; width:28px; height:28px; margin-top:2px;
-  border:3px solid var(--line); border-top-color:var(--ford-blue);
+  border:3px solid var(--line); border-top-color:var(--brand-blue);
   border-radius:50%;
   animation:ingest-spin .8s linear infinite;
 }
@@ -250,7 +250,7 @@ tbody tr.selected{background:#eef4ff;}
   .ingest-spinner{
     animation:none;
     border-radius:6px;
-    border-color:var(--ford-blue);
-    background:var(--ford-blue);
+    border-color:var(--brand-blue);
+    background:var(--brand-blue);
   }
 }

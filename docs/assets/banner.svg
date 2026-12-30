@@ -2,7 +2,7 @@
   <title id="bannerTitle">Invoice Exception Desk</title>
   <!-- Decorative geometric mark only, reused from templates/base.html, no
        trademarked logo referenced or implied. Palette matches the running
-       app's own header exactly (static/style.css ford-blue/ford-blue-dark). -->
+       app's own header exactly (static/style.css brand-blue/brand-blue-dark). -->
   <defs>
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#00338d"/>

@@ -15,10 +15,7 @@
 
 An accounts-payable three-way-match tool: an LLM extracts structured fields
 from an invoice, deterministic code matches them against the purchase order
-and goods receipt, and a human reviews whatever doesn't match. Built as a
-portfolio project for a Ford Business Solutions GBS Accounting Skill Team
-application (Job ID 75548) — not an official Ford product, no Ford branding
-anywhere in the app.
+and goods receipt, and a human reviews whatever doesn't match.
 
 ## See it in action
 
@@ -75,7 +72,7 @@ specific tolerance, never to "the model felt confident."
   snapshot; current deploy and TODO status live in this README and
   `docs/TODOS.md`.
 - [`docs/STAKEHOLDER_SUMMARY.md`](docs/STAKEHOLDER_SUMMARY.md) — the
-  plain-language one-pager written for the hiring panel specifically, not a
+  plain-language one-pager written for a non-technical stakeholder, not a
   developer.
 - [`docs/STATE_MACHINES.md`](docs/STATE_MACHINES.md) — the 4 state machines
   this system implements, written before the code that implements them.

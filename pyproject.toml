@@ -1,7 +1,7 @@
 [project]
 name = "invoice-exception-desk"
 version = "0.1.0"
-description = "AP invoice three-way match exception demo (Ford GBS portfolio project)"
+description = "AP invoice three-way match exception demo (portfolio project)"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.6",
