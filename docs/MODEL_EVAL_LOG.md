@@ -126,3 +126,43 @@ Not golden 14/14 and not three-way match.
 Converted 5/5, OCR anchors 5/5, parsed 5/5, routing 5/5, mean labeled
 extraction 0.76. The 2026-12-26 run of the same five files scored 0.41
 before the toolkit path.
+
+## 2026-12-27 ingestion runs on disk and not previously tabulated
+
+Same five template images, Phi-4-mini INT4 on CPU. Not golden 14/14.
+Latency, tokens, and cost were not recorded.
+
+| Report | Parsed | Routing | Mean labeled extraction |
+|---|---|---|---:|
+| `ingestion-20261227-172728` | 3/5 | 1/5 | 0.40 |
+| `ingestion-20261227-180120` | 5/5 | 3/5 | 0.68 |
+| `ingestion-20261227-181132` | 5/5 | 5/5 | 0.65 |
+| `ingestion-20261227-182009` | 5/5 | 5/5 | 0.69 |
+
+## Hosted-model cost and missing providers — checked 2026-12-30
+
+`openai/gpt-4o-mini` remains the only hosted golden sweep. The compare
+run started 2026-12-22T17:23:58Z and finished 2026-12-22T17:26:36Z.
+Recovered from that run: golden parse 100%, extract 1.00, match 14/14,
+explain 0.85, figures yes, extraction p50 2.99s; hard parse 100%,
+extract 1.00, match 6/6, explain 0.833, figures yes, extraction p50 2.83s.
+Judge `qwen3.5:4b`. Prompt was the then-live `extraction_v1` and
+`explainer_v1`. Golden and hard p95, token counts, and cost were not
+in the surviving record. `gpt-4o-mini-compare.json` is still absent
+from `eval_results/`.
+
+No report, log row, or session record shows a Claude Haiku or Gemini
+Flash eval. Those models were not run.
+
+No eval report recorded prompt tokens, completion tokens, or a list
+price. Cost per run and cost per invoice are not measured for any
+model. On 2026-12-30 the process environment had no `OPENROUTER_API_KEY`,
+`ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `GEMINI_API_KEY`, or
+`OPENAI_API_KEY`, and `.env` held no key assignment, so the hosted
+runs were not repeated. Missing cost stays "not measured".
+
+Golden p95 recovered only where a report excerpt survived:
+`qwen3.5:0.8b` 10.46s and `phi4-mini` 27.45s on `20261222-191058`;
+`phi4-mini` GPU 12.77s then 12.60s, and OpenVINO Phi-4-mini 6.50s,
+on the 2026-12-23 reports still on disk. Other Dec 22 p95 values
+were not recovered. Eval latency is the extraction call only.
